@@ -15,7 +15,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "if [ \"${CLAUDE_CODE_REMOTE:-}\" = true ]; then \"$CLAUDE_PROJECT_DIR/.claude/install-plugins.sh\"; fi"
+            "command": "if [ \"${CLAUDE_CODE_REMOTE:-}\" = true ]; then \"$CLAUDE_PROJECT_DIR/.claude/install-plugins.sh\" \"$CLAUDE_PROJECT_DIR\"; fi"
           }
         ]
       }
