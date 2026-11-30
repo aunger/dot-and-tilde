@@ -1,6 +1,16 @@
 {
-  "description": "Fetch after each sub-agent returns, read back every GitHub MCP write and report any alteration, and warn a worktree agent that strays outside its scratchpad subdirectory.",
+  "description": "Give each sub-agent the scratchpad rule, fetch after each sub-agent returns, read back every GitHub MCP write and report any alteration, and warn a worktree agent that strays outside its scratchpad subdirectory.",
   "hooks": {
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/subagent-start-scratchpad.sh\""
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
         "matcher": "Agent",
