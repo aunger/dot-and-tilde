@@ -298,7 +298,7 @@ make_case "$CASE_C6" changes "[$(entry alpha "$PIN" "$CASE_C6/repo"), $(entry be
 turn_off "$CASE_C6" beta
 check_exit "$CASE_C6"
 check_commands "$CASE_C6" "" "no claude command runs"
-check_stdout "$CASE_C6" "[install-plugins] Changed nothing, because $CASE_C6/repo/.claude/settings.local.json turns off beta. Tell the user, who can turn each back on by running, in $CASE_C6/repo, \`claude plugin enable beta@fixture-tools --scope local\`; the next run of this script then installs the plugins." \
+check_stdout "$CASE_C6" "[install-plugins] Changed nothing, because $CASE_C6/repo/.claude/settings.local.json turns off beta. Tell the user, who can turn each back on by running, in $CASE_C6/repo, \`claude plugin enable beta@fixture-tools --scope local\`; the next session start then installs the plugins." \
     "it names beta and the command that turns it on"
 if [[ "$(wc -l < "$CASE_C6/stdout")" -eq 1 ]]; then
     pass "stdout is one line"
@@ -337,7 +337,7 @@ make_case "$CASE_C9" changes "[$(entry alpha "$PIN" "$CASE_C9/repo" false), $(en
 turn_off "$CASE_C9" alpha beta
 run_case "$CASE_C9"
 check_commands "$CASE_C9" "" "no claude command runs, even for beta at an earlier pin"
-check_stdout "$CASE_C9" "[install-plugins] Changed nothing, because $CASE_C9/repo/.claude/settings.local.json turns off alpha beta. Tell the user, who can turn each back on by running, in $CASE_C9/repo, \`claude plugin enable alpha@fixture-tools --scope local\`; \`claude plugin enable beta@fixture-tools --scope local\`; the next run of this script then installs the plugins." \
+check_stdout "$CASE_C9" "[install-plugins] Changed nothing, because $CASE_C9/repo/.claude/settings.local.json turns off alpha beta. Tell the user, who can turn each back on by running, in $CASE_C9/repo, \`claude plugin enable alpha@fixture-tools --scope local\`; \`claude plugin enable beta@fixture-tools --scope local\`; the next session start then installs the plugins." \
     "it names both, with a command for each"
 
 echo ""

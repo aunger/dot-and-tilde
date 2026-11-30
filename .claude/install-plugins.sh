@@ -24,7 +24,7 @@
 # The repository root is the top level of the git work tree that holds
 # <marketplace-dir>, not the directory of this script: a consumer's SessionStart
 # hook fetches this script at the commit its marketplace pins and runs it from a
-# temporary file (the orchestrate plugin's README, "Installing in a project").
+# temporary file (the orchestrate plugin's README, "Installing from a `SessionStart` hook").
 # The script runs its commands from that root, so that is the project they are
 # recorded for wherever it is started from.
 #
@@ -215,7 +215,7 @@ if [[ -n "$off" ]]; then
     for plugin in $off; do
         commands+="${commands:+; }\`claude plugin enable $plugin@$MARKETPLACE --scope local\`"
     done
-    echo "[install-plugins] Changed nothing, because $REPO_ROOT/.claude/settings.local.json turns off $off. Tell the user, who can turn each back on by running, in $REPO_ROOT, $commands; the next run of this script then installs the plugins."
+    echo "[install-plugins] Changed nothing, because $REPO_ROOT/.claude/settings.local.json turns off $off. Tell the user, who can turn each back on by running, in $REPO_ROOT, $commands; the next session start then installs the plugins."
     exit 0
 fi
 
