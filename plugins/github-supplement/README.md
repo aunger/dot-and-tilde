@@ -17,13 +17,14 @@ Each script's header documents its arguments and exit codes.
 
 ## Hooks
 
-`hooks/hooks.json` registers three `PostToolUse` hooks, active in every session where the plugin is enabled:
+`hooks/hooks.json` registers one `SubagentStart` hook and three `PostToolUse` hooks, active in every session where the plugin is enabled:
 
-| Matcher | Script | What it does |
+| Event and matcher | Script | What it does |
 | --- | --- | --- |
-| `Agent` | `scripts/post-tool-use-fetch.sh` | Runs `git fetch --prune` in the project's checkout (else the session's cwd) after each sub-agent returns, so the session sees what the sub-agent pushed. Never fails the call. |
-| `mcp__github__.*` | `scripts/post-tool-use-github-readback.sh` | Reads back the text of every GitHub write and reports any difference from what was sent, or that it could not check. `scripts/verify_github_write.py` does the work. |
-| `Bash\|Write\|Edit\|NotebookEdit` | `scripts/post-tool-use-scratchpad-isolation.sh` | Warns a worktree sub-agent that reached the shared scratchpad outside its own subdirectory (see below). |
+| `SubagentStart`, every sub-agent | `scripts/subagent-start-scratchpad.sh` | Adds the scratchpad rule (see below) to each sub-agent's context, naming that agent's own subdirectory. |
+| `PostToolUse`, `Agent` | `scripts/post-tool-use-fetch.sh` | Runs `git fetch --prune` in the project's checkout (else the session's cwd) after each sub-agent returns, so the session sees what the sub-agent pushed. Never fails the call. |
+| `PostToolUse`, `mcp__github__.*` | `scripts/post-tool-use-github-readback.sh` | Reads back the text of every GitHub write and reports any difference from what was sent, or that it could not check. `scripts/verify_github_write.py` does the work. |
+| `PostToolUse`, `Bash\|Write\|Edit\|NotebookEdit` | `scripts/post-tool-use-scratchpad-isolation.sh` | Warns a worktree sub-agent that reached the shared scratchpad outside its own subdirectory (see below). |
 
 ### Scratchpad files
 
@@ -34,9 +35,9 @@ A helper left at its top level can be overwritten or run by another agent, which
 - A helper that reports a test result prints the worktree path and `HEAD` it ran against, and you check both before reporting.
 
 The second point is what catches a crossed result; the first only makes one rarer.
-The scratchpad hook warns about the first, after the call has run, and nothing checks the second.
-
-No agent reads this README, so a project that installs the plugin copies the two points above into its own `CLAUDE.md` or `AGENTS.md`, which every agent loads before it acts.
+The `SubagentStart` hook gives every sub-agent both points, so a project that installs the plugin needs no copy of them in its own `CLAUDE.md` or `AGENTS.md`.
+The sub-agent's subdirectory is its worktree's directory name when it runs in a worktree under `.claude/worktrees/`, and `agent-<agent_id>` otherwise.
+The `PostToolUse` scratchpad hook warns a worktree agent about the first point, after the call has run; nothing checks the second.
 
 ## Testing
 

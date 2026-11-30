@@ -161,7 +161,6 @@ With the plugin loaded, the Orchestrator skill's full name is `/orchestrate:orch
 2. Write `<project>/.claude/orchestrate.json` (the table above) and check it with `scripts/check_config.py` (see "Project configuration").
 3. Create the labels above.
 4. Say in the project's `CLAUDE.md` or `AGENTS.md` that the cycle is started with `/orchestrate <issue>`, and keep the project's own conventions there.
-   Copy github-supplement's scratchpad rule there too (its README, "Scratchpad files"): the cycle's worktree agents share one scratchpad, and no agent reads a plugin's README.
 
 A `GITHUB_TOKEN` with write access to issues and labels must be in the environment of the session; the scripts take it from there, never from the command line.
 The sessions that run the cycle need the GitHub MCP server, which the agents use for every read and write the scripts do not cover.
