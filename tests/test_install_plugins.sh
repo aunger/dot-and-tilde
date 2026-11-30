@@ -420,10 +420,12 @@ echo ""
 echo "=== (d2) commands that succeed but leave a plugin off the pin fail the run ==="
 CASE_D2="$TMP/d2"
 make_case "$CASE_D2"
-if run_case "$CASE_D2"; then
-    fail "the script should exit non-zero when a plugin is still missing afterwards"
+run_case "$CASE_D2"
+rc=$?
+if [[ "$rc" -eq 1 ]]; then
+    pass "the script exits 1"
 else
-    pass "the script exits non-zero"
+    fail "the script should exit 1 when a plugin is still missing afterwards, got $rc"
 fi
 if [[ -s "$CASE_D2/stdout" ]]; then
     fail "that run should print nothing on stdout, got: $(cat "$CASE_D2/stdout")"
@@ -493,6 +495,28 @@ for ((i = 0; i < ${#D3_CASES[@]}; i += 3)); do
         fail "$what: stderr should say '${D3_CASES[$((i + 2))]}', got: $(cat "$CASE_D3/stderr"); stdout: $(cat "$CASE_D3/stdout")"
     fi
 done
+
+echo ""
+echo "=== (d5) a marketplace directory outside any git checkout fails with git's status ==="
+CASE_D5="$TMP/d5"
+make_case "$CASE_D5" changes
+rm -rf "$CASE_D5/repo/.git"
+# GIT_CEILING_DIRECTORIES stops git looking above $TMP, in case TMPDIR is inside
+# a checkout.
+(cd / && GIT_CEILING_DIRECTORIES="$TMP" CLAUDECODE=1 PATH="$CASE_D5/bin:$PATH" bash "$CASE_D5/install-plugins.sh" "$(cat "$CASE_D5/marketplace-dir")" \
+    > "$CASE_D5/stdout" 2> "$CASE_D5/stderr")
+rc=$?
+if [[ "$rc" -eq 128 ]]; then
+    pass "the script exits 128, git's status"
+else
+    fail "the script should exit 128, got $rc: $(cat "$CASE_D5/stderr")"
+fi
+check_commands "$CASE_D5" "" "no claude command runs"
+if grep -qi 'not a git repository' "$CASE_D5/stderr" && [[ ! -s "$CASE_D5/stdout" ]]; then
+    pass "stderr has git's reason, and stdout is empty"
+else
+    fail "stderr should say it is not a git repository, got: $(cat "$CASE_D5/stderr"); stdout: $(cat "$CASE_D5/stdout")"
+fi
 
 echo ""
 echo "=== (d4) without exactly one argument, the script prints its usage and exits 2 ==="
