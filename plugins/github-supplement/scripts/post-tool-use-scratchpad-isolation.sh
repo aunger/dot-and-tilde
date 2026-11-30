@@ -7,7 +7,7 @@
 # worktree sub-agent, gets the same scratchpad directory, so a helper one agent
 # leaves at its top level can be overwritten or run by another, which then
 # reports a result from a tree it never touched.
-# scratchpad-rule.sh tells each sub-agent to keep scratch files under
+# scratchpad-rule.sh tells each agent to keep scratch files under
 # a subdirectory named after its worktree directory; this hook warns when a
 # call strays from that.
 #
