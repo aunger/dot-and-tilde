@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# test_subagent_start_scratchpad.sh: Shell-based tests for the github-supplement
-# plugin's scripts/subagent-start-scratchpad.sh.
+# test_scratchpad_rule.sh: Shell-based tests for the github-supplement
+# plugin's scripts/scratchpad-rule.sh.
 #
 # The hook reads a SubagentStart payload on stdin and needs nothing else, so
 # these tests feed it payloads and check the exit code and its JSON output.
@@ -23,7 +23,7 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-HOOK="$SCRIPT_DIR/../scripts/subagent-start-scratchpad.sh"
+HOOK="$SCRIPT_DIR/../scripts/scratchpad-rule.sh"
 HOOKS_JSON="$SCRIPT_DIR/../hooks/hooks.json"
 
 PASS=0
@@ -80,7 +80,7 @@ expect_silent() {
     fi
 }
 
-echo "subagent-start-scratchpad.sh"
+echo "scratchpad-rule.sh"
 
 # (a) worktree sub-agent
 run_hook "$(payload "$WT_CWD/app" "zz99" "$SP")"
@@ -117,7 +117,7 @@ run_hook "$(payload "$TOP_CWD" "" "$SP")"
 expect_silent "(f) no agent_id outside a worktree"
 
 # (g) wiring
-if jq -e '.hooks.SubagentStart[].hooks[] | select(.command | contains("scripts/subagent-start-scratchpad.sh"))' \
+if jq -e '.hooks.SubagentStart[].hooks[] | select(.command | contains("scripts/scratchpad-rule.sh"))' \
     "$HOOKS_JSON" > /dev/null 2>&1; then
     pass "(g) hooks.json registers the hook under SubagentStart"
 else
