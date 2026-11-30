@@ -32,7 +32,7 @@ Without one, a `git-subdir` plugin's version is its commit.
 `claude plugin validate` warns that no version is set; that warning is expected.
 
 A cloud session does not install plugins a repository declares in its `.claude/settings.json`.
-A project there installs them from a script its `SessionStart` hook runs, then the user runs `/reload-skills`.
+A project there installs them with this repository's `.claude/install-plugins.sh`, which its `SessionStart` hook fetches at the commit its marketplace pins and runs (the orchestrate plugin's README, "Installing from a `SessionStart` hook"), then the user runs `/reload-skills`.
 
 For development, `claude --plugin-dir plugins` loads every plugin in a checkout for one session.
 
