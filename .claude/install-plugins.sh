@@ -16,8 +16,10 @@
 #   the checkout, so an edit under plugins/ takes effect at the next session start
 #   or /reload-plugins.
 #
-# A marketplace whose entries pin more than one commit, or pin some and not
-# others, is refused.
+# Any other marketplace is refused: one that lists no plugins, mixes the two
+# kinds, has a git-subdir entry with no full 40-character `sha`, has git-subdir
+# entries that name more than one `url` or `sha`, or has any other kind of source
+# (such as a github source at a ref), which the script could not move to a pin.
 #
 # The repository root is the top level of the git work tree that holds
 # <marketplace-dir>, not the directory of this script: a consumer's SessionStart
@@ -79,9 +81,10 @@
 # plugins when it next starts in the checkout.
 #
 # Exit status: 0 when every plugin is current or the run changed nothing because
-# one is turned off; 2 for a wrong number of arguments; non-zero at the first
-# command that fails, including a marketplace that cannot be read or pins more
-# than one commit; 1 when the commands succeed but a plugin is still not current.
+# one is turned off; 1 for a marketplace that is refused (see above) or cannot be
+# read, or when the commands succeed but a plugin is still not current; 2 for a
+# wrong number of arguments; otherwise the status of the first command that fails,
+# such as git's 128 for a marketplace directory outside a git checkout.
 
 set -euo pipefail
 
@@ -93,21 +96,32 @@ MARKETPLACE_DIR="$(cd "$1" && pwd -P)"
 REPO_ROOT="$(git -C "$MARKETPLACE_DIR" rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
 
-# The marketplace's name, its pin (empty when there is none), then one plugin name
-# per line.
+# The marketplace's name, its pin (empty for a directory marketplace), then one
+# plugin name per line. Exits 1 with the reason on stderr for a marketplace it
+# refuses.
 config=$(python3 -c '
-import json, sys
-with open(sys.argv[1], encoding="utf-8") as handle:
+import json, re, sys
+path = sys.argv[1]
+with open(path, encoding="utf-8") as handle:
     marketplace = json.load(handle)
-pins = {
-    plugin["source"].get("sha", "") if isinstance(plugin["source"], dict) else ""
-    for plugin in marketplace["plugins"]
-}
-if len(pins) > 1:
-    sys.exit(sys.argv[1] + ": the entries must all pin one commit or none, not " + repr(sorted(pins)))
+plugins = marketplace.get("plugins") or []
+sources = [plugin.get("source") for plugin in plugins]
+if not plugins:
+    sys.exit(path + ": refused: it lists no plugins")
+if all(isinstance(source, str) and source.startswith("./") for source in sources):
+    pin = ""
+elif all(isinstance(source, dict) and source.get("source") == "git-subdir" for source in sources):
+    pairs = {(source.get("url"), source.get("sha")) for source in sources}
+    if len(pairs) > 1:
+        sys.exit(path + ": refused: the git-subdir entries must all name one url and one sha, not " + repr(sorted(pairs, key=repr)))
+    [(url, pin)] = pairs
+    if not isinstance(pin, str) or not re.fullmatch("[0-9a-f]{40}", pin):
+        sys.exit(path + ": refused: the git-subdir entries must pin a full 40-character commit sha, not " + repr(pin))
+else:
+    sys.exit(path + ": refused: every entry must be a relative path (\"./...\", a directory marketplace) or every entry a git-subdir source with a sha (a pinned one), not " + repr(sources))
 print(marketplace["name"])
-print(pins.pop() if pins else "")
-for plugin in marketplace["plugins"]:
+print(pin)
+for plugin in plugins:
     print(plugin["name"])
 ' "$MARKETPLACE_DIR/.claude-plugin/marketplace.json")
 MARKETPLACE=$(sed -n 1p <<< "$config")

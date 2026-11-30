@@ -42,8 +42,7 @@ OLD_PIN=fedcba9876543210fedcba9876543210fedcba98
 # fixture marketplace named fixture-tools that lists alpha and beta, and a stub
 # claude. $1 is the case directory; $5, the kind of marketplace, is one of:
 #   pinned     (default) repo/.claude/fixture-tools, both entries at $PIN;
-#   directory  repo/ itself, with path sources and no sha;
-#   mixed      repo/.claude/fixture-tools, alpha at $PIN and beta at $OLD_PIN.
+#   directory  repo/ itself, with path sources and no sha.
 # The stub answers `plugin list --json` from a JSON state file, which starts as $3
 # (default []). With $2 = "changes", each `plugin install` or `plugin update` of a
 # plugin records it in the state, enabled, at local scope, for the directory the
@@ -66,9 +65,7 @@ make_case() {
         *)
             marketplace_dir="$case_dir/repo/.claude/fixture-tools"
             alpha_source="{ \"source\": \"git-subdir\", \"url\": \"fixture/tools\", \"path\": \"plugins/alpha\", \"sha\": \"$PIN\" }"
-            local beta_pin="$PIN"
-            [[ "$kind" == mixed ]] && beta_pin="$OLD_PIN"
-            beta_source="{ \"source\": \"git-subdir\", \"url\": \"fixture/tools\", \"path\": \"plugins/beta\", \"sha\": \"$beta_pin\" }"
+            beta_source="{ \"source\": \"git-subdir\", \"url\": \"fixture/tools\", \"path\": \"plugins/beta\", \"sha\": \"$PIN\" }"
             version="${PIN:0:12}-0000"
             ;;
     esac
@@ -440,20 +437,62 @@ else
 fi
 
 echo ""
-echo "=== (d3) a marketplace whose entries pin different commits is refused ==="
-CASE_D3="$TMP/d3"
-make_case "$CASE_D3" changes "[]" "" mixed
-if run_case "$CASE_D3"; then
-    fail "the script should exit non-zero for a marketplace with two pins"
-else
-    pass "the script exits non-zero"
-fi
-check_commands "$CASE_D3" "" "no claude command runs"
-if grep -q 'must all pin one commit or none' "$CASE_D3/stderr"; then
-    pass "stderr says why"
-else
-    fail "stderr should say the entries pin different commits, got: $(cat "$CASE_D3/stderr")"
-fi
+echo "=== (d3) a marketplace the script does not support is refused, before any claude command ==="
+# Each row: what the marketplace is, its "plugins" array, and what stderr must say.
+GIT_SUBDIR='"source": "git-subdir", "url": "fixture/tools"'
+D3_CASES=(
+    "entries pinning two commits"
+    "[{\"name\": \"alpha\", \"source\": {$GIT_SUBDIR, \"path\": \"plugins/alpha\", \"sha\": \"$PIN\"}}, {\"name\": \"beta\", \"source\": {$GIT_SUBDIR, \"path\": \"plugins/beta\", \"sha\": \"$OLD_PIN\"}}]"
+    "must all name one url and one sha"
+
+    "entries naming two urls"
+    "[{\"name\": \"alpha\", \"source\": {$GIT_SUBDIR, \"path\": \"plugins/alpha\", \"sha\": \"$PIN\"}}, {\"name\": \"beta\", \"source\": {\"source\": \"git-subdir\", \"url\": \"fork/tools\", \"path\": \"plugins/beta\", \"sha\": \"$PIN\"}}]"
+    "must all name one url and one sha"
+
+    "one entry pinned and one a path"
+    "[{\"name\": \"alpha\", \"source\": {$GIT_SUBDIR, \"path\": \"plugins/alpha\", \"sha\": \"$PIN\"}}, {\"name\": \"beta\", \"source\": \"./plugins/beta\"}]"
+    "every entry must be a relative path"
+
+    "one entry pinned and one git-subdir with no sha"
+    "[{\"name\": \"alpha\", \"source\": {$GIT_SUBDIR, \"path\": \"plugins/alpha\", \"sha\": \"$PIN\"}}, {\"name\": \"beta\", \"source\": {$GIT_SUBDIR, \"path\": \"plugins/beta\"}}]"
+    "must all name one url and one sha"
+
+    "git-subdir entries with no sha"
+    "[{\"name\": \"alpha\", \"source\": {$GIT_SUBDIR, \"path\": \"plugins/alpha\"}}, {\"name\": \"beta\", \"source\": {$GIT_SUBDIR, \"path\": \"plugins/beta\"}}]"
+    "must pin a full 40-character commit sha, not None"
+
+    "git-subdir entries with an abbreviated sha"
+    "[{\"name\": \"alpha\", \"source\": {$GIT_SUBDIR, \"path\": \"plugins/alpha\", \"sha\": \"${PIN:0:12}\"}}]"
+    "must pin a full 40-character commit sha"
+
+    "a github source at a ref"
+    "[{\"name\": \"alpha\", \"source\": {\"source\": \"github\", \"repo\": \"fixture/alpha\", \"ref\": \"main\"}}]"
+    "every entry must be a relative path"
+
+    "no plugins"
+    "[]"
+    "it lists no plugins"
+)
+for ((i = 0; i < ${#D3_CASES[@]}; i += 3)); do
+    what="${D3_CASES[$i]}"
+    CASE_D3="$TMP/d3-$i"
+    make_case "$CASE_D3" changes
+    printf '{"name": "fixture-tools", "owner": {"name": "fixture"}, "plugins": %s}\n' "${D3_CASES[$((i + 1))]}" \
+        > "$(cat "$CASE_D3/marketplace-dir")/.claude-plugin/marketplace.json"
+    run_case "$CASE_D3"
+    rc=$?
+    if [[ "$rc" -eq 1 ]]; then
+        pass "$what: the script exits 1"
+    else
+        fail "$what: the script should exit 1, got $rc: $(cat "$CASE_D3/stderr")"
+    fi
+    check_commands "$CASE_D3" "" "$what: no claude command runs"
+    if grep -qF "refused: " "$CASE_D3/stderr" && grep -qF "${D3_CASES[$((i + 2))]}" "$CASE_D3/stderr" && [[ ! -s "$CASE_D3/stdout" ]]; then
+        pass "$what: stderr says why, and stdout is empty"
+    else
+        fail "$what: stderr should say '${D3_CASES[$((i + 2))]}', got: $(cat "$CASE_D3/stderr"); stdout: $(cat "$CASE_D3/stdout")"
+    fi
+done
 
 echo ""
 echo "=== (d4) without exactly one argument, the script prints its usage and exits 2 ==="
