@@ -92,7 +92,9 @@ if [[ $# -ne 1 ]]; then
     echo "usage: $0 <marketplace-dir>" >&2
     exit 2
 fi
-MARKETPLACE_DIR="$(cd "$1" && pwd -P)"
+# CDPATH would send a relative <marketplace-dir> elsewhere, and cd prints the
+# directory it finds there.
+MARKETPLACE_DIR="$(CDPATH= cd -- "$1" && pwd -P)"
 REPO_ROOT="$(git -C "$MARKETPLACE_DIR" rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
 

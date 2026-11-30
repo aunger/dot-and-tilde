@@ -615,6 +615,16 @@ else
     fail "the installs should be recorded for $CASE_H/repo, got state: $(cat "$CASE_H/state")"
 fi
 
+echo ""
+echo "=== (h2) CDPATH does not redirect a relative marketplace directory ==="
+CASE_H2="$TMP/h2"
+make_case "$CASE_H2" changes
+mkdir -p "$CASE_H2/decoy/fixture-tools"
+(cd "$CASE_H2/repo/.claude" && CDPATH="$CASE_H2/decoy" CLAUDECODE=1 PATH="$CASE_H2/bin:$PATH" bash "$CASE_H2/install-plugins.sh" fixture-tools \
+    > "$CASE_H2/stdout" 2> "$CASE_H2/stderr")
+check_commands "$CASE_H2" "$(sequence "$CASE_H2" pinned alpha beta)" \
+    "the marketplace in the working directory is added, not the one CDPATH finds"
+
 # Summary
 echo ""
 echo "test_install_plugins.sh: $PASS passed, $FAIL failed"
