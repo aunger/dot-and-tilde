@@ -7,7 +7,7 @@
 # (at e180c65) when the script moved here.
 #
 # The behavioral cases run a copy of the real script from outside the fixture
-# checkout, as a consumer's hook runs one fetched into a temporary file, against a
+# checkout, as a consumer's hook runs one it fetched, against a
 # fixture marketplace inside a git checkout: either a pinned one (git-subdir
 # sources, one `sha`) or a directory one (path sources, no `sha`). A stub `claude`
 # first on PATH records every invocation and answers `claude plugin list --json`

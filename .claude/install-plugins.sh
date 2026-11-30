@@ -23,8 +23,9 @@
 #
 # The repository root is the top level of the git work tree that holds
 # <marketplace-dir>, not the directory of this script: a consumer's SessionStart
-# hook fetches this script at the commit its marketplace pins and runs it from a
-# temporary file (the orchestrate plugin's README, "Installing from a `SessionStart` hook").
+# hook fetches this script at the commit its marketplace pins and runs it with
+# `bash -c`, from no file in the checkout (the orchestrate plugin's README,
+# "Installing from a `SessionStart` hook").
 # The script runs its commands from that root, so that is the project they are
 # recorded for wherever it is started from.
 #

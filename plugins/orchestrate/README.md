@@ -167,33 +167,44 @@ The sessions that run the cycle need the GitHub MCP server, which the agents use
 
 ### Installing from a `SessionStart` hook
 
-A cloud session never installs plugins a repository declares in its `.claude/settings.json`, so a project's `SessionStart` hook installs them with dot-and-tilde's `.claude/install-plugins.sh`, fetched at the commit the project's marketplace pins.
+A project's `SessionStart` hook installs the plugins with dot-and-tilde's `.claude/install-plugins.sh`, fetched at the commit the project's marketplace pins.
 The project keeps no copy of the script, so moving the pin moves the script with the plugins.
 The hook runs these lines, shown with gallery-button-for-pixel-camera's marketplace directory, `.claude/gb4pc-tools`:
 
 ```bash
 marketplace_dir="$CLAUDE_PROJECT_DIR/.claude/gb4pc-tools"
-tmp=$(mktemp -d)
-sha=$(python3 -c '
+script=$(
+    tmp=$(mktemp -d) &&
+    trap 'rm -rf "$tmp"' EXIT &&
+    pin=$(python3 -c '
 import json, sys
-[sha] = {plugin["source"]["sha"] for plugin in json.load(open(sys.argv[1]))["plugins"]}
-print(sha)
+[(url, sha)] = {(p["source"]["url"], p["source"]["sha"]) for p in json.load(open(sys.argv[1]))["plugins"]}
+print("https://github.com/" + url, sha)
 ' "$marketplace_dir/.claude-plugin/marketplace.json") &&
-git init -q --bare "$tmp/dot-and-tilde.git" &&
-git --git-dir "$tmp/dot-and-tilde.git" fetch -q --depth 1 https://github.com/aunger/dot-and-tilde "$sha" &&
-git --git-dir "$tmp/dot-and-tilde.git" show FETCH_HEAD:.claude/install-plugins.sh > "$tmp/install-plugins.sh" &&
-bash "$tmp/install-plugins.sh" "$marketplace_dir" ||
-echo "[session-start] warning: installing the plugins failed (exit $?)"
-rm -rf "$tmp"
+    read -r url sha <<< "$pin" &&
+    git init -q --bare "$tmp/pin.git" &&
+    timeout 120 git --git-dir "$tmp/pin.git" fetch -q --depth 1 "$url" "$sha" &&
+    git --git-dir "$tmp/pin.git" show FETCH_HEAD:.claude/install-plugins.sh
+) &&
+bash -c "$script" install-plugins.sh "$marketplace_dir" ||
+echo "[session-start] warning: could not install or update the plugins (exit $?); any already installed still load. To retry, run this hook again from the Bash tool with CLAUDE_PROJECT_DIR=$CLAUDE_PROJECT_DIR set."
 ```
 
-The Python step fails unless every entry pins the same `sha`.
-Pin a commit on dot-and-tilde's `main` (see "Project configuration" above) that includes aunger/dot-and-tilde#49: an earlier commit's script ignores the argument and fails.
+The Python step fails unless every entry names the same `url` and `sha`, and the script comes from that repository, so a project that pins a fork runs the fork's script.
+As for `check_config.py` above, the `url` is a GitHub `OWNER/REPO`.
+Pin a commit on `main` that has the fix for aunger/dot-and-tilde#49: an earlier commit's script ignores its argument and fails.
+
 The fetch goes into a temporary bare repository, so the project's own `.git` gains no objects and no shallow entry.
+The subshell's `EXIT` trap removes it whether the fetch succeeds or not, before the script runs, without replacing a trap of the hook's own.
+`timeout` bounds the fetch at 120 seconds; it is GNU coreutils, which the Linux image of a cloud session has, while macOS has it only once coreutils is installed.
+
+The hook runs on every `SessionStart`, including resume, `/clear` and compaction, so each makes a network fetch from github.com.
+When one fails, nothing is installed or moved, the plugins already installed still load, and the hook's last line says so and how to rerun it.
+The `||` reports a failure without ending a hook that runs under `set -e`.
+
 The script takes the marketplace directory and installs the plugins at local scope for the git checkout that holds it, or moves them to a new pin; while `.claude/settings.local.json` turns one off, it changes nothing and says how to turn it back on.
 Its stdout is one line, which the hook passes into the session's context, saying whether to ask the user for `/reload-skills` or a restart; the `claude` and `git` commands write to stderr.
 The comment at the top of the script gives the rest.
-The `||` reports a failure without ending a hook that runs under `set -e`.
 
 ## Validating
 
