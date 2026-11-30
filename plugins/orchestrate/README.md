@@ -187,7 +187,7 @@ print("https://github.com/" + url, sha)
     git --git-dir "$tmp/pin.git" show FETCH_HEAD:.claude/install-plugins.sh
 ) &&
 bash -c "$script" install-plugins.sh "$marketplace_dir" ||
-echo "[session-start] warning: could not install or update the plugins (exit $?); any already installed still load. To retry, run this hook again from the Bash tool with CLAUDE_PROJECT_DIR=$CLAUDE_PROJECT_DIR set."
+echo "[session-start] warning: could not install or update the plugins (exit $?). Plugins installed before this run still load; any it installed or moved load only after /reload-skills or a restart. To retry, run this hook again from the Bash tool with CLAUDE_PROJECT_DIR=$CLAUDE_PROJECT_DIR set."
 ```
 
 The Python step fails unless every entry names the same `url` and `sha`, and the script comes from that repository, so a project that pins a fork runs the fork's script.
@@ -199,7 +199,9 @@ The subshell's `EXIT` trap removes it whether the fetch succeeds or not, before 
 `timeout` bounds the fetch at 120 seconds; it is GNU coreutils, which the Linux image of a cloud session has, while macOS has it only once coreutils is installed.
 
 The hook runs on every `SessionStart`, including resume, `/clear` and compaction, so each makes a network fetch from github.com.
-When one fails, nothing is installed or moved, the plugins already installed still load, and the hook's last line says so and how to rerun it.
+When the fetch fails, nothing changes and the plugins installed before still load.
+When the script fails partway, a plugin it had already installed loads only after `/reload-skills`, and one it had moved to the new pin only after a restart.
+Either way the hook's last line says so and how to rerun it.
 The `||` reports a failure without ending a hook that runs under `set -e`.
 
 The script takes the marketplace directory and installs the plugins at local scope for the git checkout that holds it, or moves them to a new pin; while `.claude/settings.local.json` turns one off, it changes nothing and says how to turn it back on.
