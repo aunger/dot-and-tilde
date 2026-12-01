@@ -151,7 +151,7 @@ Install it from a marketplace that lists both plugins:
 - **A checkout of dot-and-tilde**, for development: `--plugin-dir` or `CLAUDE_CODE_PLUGIN_DIRS` set to its `plugins/` directory loads every plugin in it for one session.
 
 A cloud session never installs plugins a repository declares in its `.claude/settings.json`.
-A project installs them instead from a script its `SessionStart` hook runs, then asks the user to run `/reload-skills`, which picks up the newly installed skills in the running session.
+A project installs them instead with dot-and-tilde's `.claude/install-plugins.sh`, which its `SessionStart` hook runs (see "Installing from a `SessionStart` hook" below), then asks the user to run `/reload-skills`, which picks up the newly installed skills in the running session.
 
 With the plugin loaded, the Orchestrator skill's full name is `/orchestrate:orchestrate` and `/orchestrate` invokes it unless another command already uses that name; likewise `/orchestrate:orch-hooks` and `/orch-hooks`.
 
@@ -164,6 +164,29 @@ With the plugin loaded, the Orchestrator skill's full name is `/orchestrate:orch
 
 A `GITHUB_TOKEN` with write access to issues and labels must be in the environment of the session; the scripts take it from there, never from the command line.
 The sessions that run the cycle need the GitHub MCP server, which the agents use for every read and write the scripts do not cover.
+
+### Installing from a `SessionStart` hook
+
+A project's `SessionStart` hook runs dot-and-tilde's `.claude/install-plugins.sh`, fetched at the commit the project's marketplace pins, so the project keeps no copy.
+With gallery-button-for-pixel-camera's marketplace, `.claude/gb4pc-tools`:
+
+```bash
+marketplace_dir="$CLAUDE_PROJECT_DIR/.claude/gb4pc-tools"
+script=$(
+    tmp=$(mktemp -d) && trap 'rm -rf "$tmp"' EXIT &&
+    read -r url sha < <(python3 -c 'import json, sys; s = json.load(open(sys.argv[1]))["plugins"][0]["source"]; print(s["url"], s["sha"])' "$marketplace_dir/.claude-plugin/marketplace.json") &&
+    git init -q --bare "$tmp" &&
+    timeout 120 git --git-dir "$tmp" fetch -q --depth 1 "https://github.com/$url" "$sha" &&
+    git --git-dir "$tmp" show FETCH_HEAD:.claude/install-plugins.sh
+) &&
+bash -c "$script" install-plugins.sh "$marketplace_dir" ||
+echo "[session-start] warning: installing the plugins failed (exit $?); any it installed load after /reload-skills, any it moved after a restart. To retry, rerun this hook from the Bash tool with CLAUDE_PROJECT_DIR=$CLAUDE_PROJECT_DIR."
+```
+
+The lines fetch with git, not from raw.githubusercontent.com, because a cloud environment may allow only github.com, which the plugins' own `git-subdir` installs need anyway.
+Every `SessionStart`, including resume, `/clear` and compaction, fetches again; when that fails, the hook prints the warning and goes on.
+Pin a commit on `main` that has the fix for aunger/dot-and-tilde#49; an earlier commit's script ignores its argument.
+See the comment at the top of the script for what it does and prints.
 
 ## Validating
 

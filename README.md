@@ -32,15 +32,16 @@ Without one, a `git-subdir` plugin's version is its commit.
 `claude plugin validate` warns that no version is set; that warning is expected.
 
 A cloud session does not install plugins a repository declares in its `.claude/settings.json`.
-A project there installs them from a script its `SessionStart` hook runs, then the user runs `/reload-skills`.
+A project there installs them with this repository's `.claude/install-plugins.sh`, which its `SessionStart` hook fetches at the commit its marketplace pins and runs (the orchestrate plugin's README, "Installing from a `SessionStart` hook"), then the user runs `/reload-skills`.
 
 For development, `claude --plugin-dir plugins` loads every plugin in a checkout for one session.
 
-In this repository, `.claude/settings.json` has a `SessionStart` hook that runs `.claude/install-plugins.sh` in cloud sessions.
+In this repository, `.claude/settings.json` has a `SessionStart` hook that runs `.claude/install-plugins.sh` on this repository's own marketplace in cloud sessions, the same script a consuming project runs on its pinned one.
 It installs every plugin in `.claude-plugin/marketplace.json` at local scope for this checkout, so all of them (their skills, agents and hooks) load in sessions whose working directory is this repository.
 They load from the checkout, so edits under `plugins/` apply at the next session start or `/reload-plugins`.
 The first run in a session installs them after Claude Code has started, so the user runs `/reload-skills` once.
-Run the script by hand to do the same on a local checkout.
+If `.claude/settings.local.json` turns any of them off, the script changes nothing and prints the `claude plugin enable` command that turns it back on.
+Run `.claude/install-plugins.sh .` from the root of a local checkout to do the same there; the comment at its top describes the rest.
 
 ## Testing
 
@@ -57,6 +58,9 @@ git -C ../vcs-automation fetch -q origin "$sha" && git -C ../vcs-automation chec
 TEST_PATHS=$'plugins\ntests' ../vcs-automation/run-python-tests/run_tests.sh
 python3 plugins/orchestrate/scripts/ci_monitor/test_ci_monitor.py
 ```
+
+The action runs every `test_*.sh` under `plugins` and `tests` with bash, besides the Python tests, so `tests/test_install_plugins.sh` and `tests/test_install_bootstrap.sh` run there too.
+Run one alone with `bash tests/test_install_plugins.sh`.
 
 ## Repository automation
 
