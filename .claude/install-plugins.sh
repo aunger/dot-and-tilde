@@ -16,10 +16,7 @@
 #   the checkout, so an edit under plugins/ takes effect at the next session start
 #   or /reload-plugins.
 #
-# Any other marketplace is refused: one that lists no plugins, mixes the two
-# kinds, has a git-subdir entry with no full 40-character `sha`, has git-subdir
-# entries that name more than one `url` or `sha`, or has any other kind of source
-# (such as a github source at a ref), which the script could not move to a pin.
+# Any other marketplace, empty or mixed, is refused.
 #
 # The repository root is the top level of the git work tree that holds
 # <marketplace-dir>, not the directory of this script: a consumer's SessionStart
@@ -109,19 +106,17 @@ with open(path, encoding="utf-8") as handle:
     marketplace = json.load(handle)
 plugins = marketplace.get("plugins") or []
 sources = [plugin.get("source") for plugin in plugins]
-if not plugins:
-    sys.exit(path + ": refused: it lists no plugins")
-if all(isinstance(source, str) and source.startswith("./") for source in sources):
+if sources and all(isinstance(source, str) and source.startswith("./") for source in sources):
     pin = ""
-elif all(isinstance(source, dict) and source.get("source") == "git-subdir" for source in sources):
-    pairs = {(source.get("url"), source.get("sha")) for source in sources}
-    if len(pairs) > 1:
-        sys.exit(path + ": refused: the git-subdir entries must all name one url and one sha, not " + repr(sorted(pairs, key=repr)))
-    [(url, pin)] = pairs
-    if not isinstance(pin, str) or not re.fullmatch("[0-9a-f]{40}", pin):
-        sys.exit(path + ": refused: the git-subdir entries must pin a full 40-character commit sha, not " + repr(pin))
 else:
-    sys.exit(path + ": refused: every entry must be a relative path (\"./...\", a directory marketplace) or every entry a git-subdir source with a sha (a pinned one), not " + repr(sources))
+    pins = {
+        (source.get("url"), source.get("sha"))
+        if isinstance(source, dict) and source.get("source") == "git-subdir" else None
+        for source in sources
+    }
+    pin = next(iter(pins))[1] if len(pins) == 1 and None not in pins else None
+    if not isinstance(pin, str) or not re.fullmatch("[0-9a-f]{40}", pin):
+        sys.exit(path + ": refused: entries must be all \"./\" paths, or all git-subdir sources at one url and one full sha, not " + repr(sources))
 print(marketplace["name"])
 print(pin)
 for plugin in plugins:

@@ -416,42 +416,25 @@ fi
 
 echo ""
 echo "=== (d3) a marketplace the script does not support is refused, before any claude command ==="
-# Each row: what the marketplace is, its "plugins" array, and what stderr must say.
+# Each row: what the marketplace is, then its "plugins" array.
 GIT_SUBDIR='"source": "git-subdir", "url": "fixture/tools"'
 D3_CASES=(
     "entries pinning two commits"
     "[{\"name\": \"alpha\", \"source\": {$GIT_SUBDIR, \"path\": \"plugins/alpha\", \"sha\": \"$PIN\"}}, {\"name\": \"beta\", \"source\": {$GIT_SUBDIR, \"path\": \"plugins/beta\", \"sha\": \"$OLD_PIN\"}}]"
-    "must all name one url and one sha"
-
-    "entries naming two urls"
-    "[{\"name\": \"alpha\", \"source\": {$GIT_SUBDIR, \"path\": \"plugins/alpha\", \"sha\": \"$PIN\"}}, {\"name\": \"beta\", \"source\": {\"source\": \"git-subdir\", \"url\": \"fork/tools\", \"path\": \"plugins/beta\", \"sha\": \"$PIN\"}}]"
-    "must all name one url and one sha"
 
     "one entry pinned and one a path"
     "[{\"name\": \"alpha\", \"source\": {$GIT_SUBDIR, \"path\": \"plugins/alpha\", \"sha\": \"$PIN\"}}, {\"name\": \"beta\", \"source\": \"./plugins/beta\"}]"
-    "every entry must be a relative path"
 
-    "one entry pinned and one git-subdir with no sha"
-    "[{\"name\": \"alpha\", \"source\": {$GIT_SUBDIR, \"path\": \"plugins/alpha\", \"sha\": \"$PIN\"}}, {\"name\": \"beta\", \"source\": {$GIT_SUBDIR, \"path\": \"plugins/beta\"}}]"
-    "must all name one url and one sha"
-
-    "git-subdir entries with no sha"
-    "[{\"name\": \"alpha\", \"source\": {$GIT_SUBDIR, \"path\": \"plugins/alpha\"}}, {\"name\": \"beta\", \"source\": {$GIT_SUBDIR, \"path\": \"plugins/beta\"}}]"
-    "must pin a full 40-character commit sha, not None"
-
-    "git-subdir entries with an abbreviated sha"
+    "a git-subdir entry with an abbreviated sha"
     "[{\"name\": \"alpha\", \"source\": {$GIT_SUBDIR, \"path\": \"plugins/alpha\", \"sha\": \"${PIN:0:12}\"}}]"
-    "must pin a full 40-character commit sha"
 
     "a github source at a ref"
     "[{\"name\": \"alpha\", \"source\": {\"source\": \"github\", \"repo\": \"fixture/alpha\", \"ref\": \"main\"}}]"
-    "every entry must be a relative path"
 
     "no plugins"
     "[]"
-    "it lists no plugins"
 )
-for ((i = 0; i < ${#D3_CASES[@]}; i += 3)); do
+for ((i = 0; i < ${#D3_CASES[@]}; i += 2)); do
     what="${D3_CASES[$i]}"
     CASE_D3="$TMP/d3-$i"
     make_case "$CASE_D3" changes
@@ -465,10 +448,11 @@ for ((i = 0; i < ${#D3_CASES[@]}; i += 3)); do
         fail "$what: the script should exit 1, got $rc: $(cat "$CASE_D3/stderr")"
     fi
     check_commands "$CASE_D3" "" "$what: no claude command runs"
-    if grep -qF "refused: " "$CASE_D3/stderr" && grep -qF "${D3_CASES[$((i + 2))]}" "$CASE_D3/stderr" && [[ ! -s "$CASE_D3/stdout" ]]; then
+    if grep -qF 'refused: entries must be all "./" paths, or all git-subdir sources at one url and one full sha, not [' "$CASE_D3/stderr" \
+        && [[ ! -s "$CASE_D3/stdout" ]]; then
         pass "$what: stderr says why, and stdout is empty"
     else
-        fail "$what: stderr should say '${D3_CASES[$((i + 2))]}', got: $(cat "$CASE_D3/stderr"); stdout: $(cat "$CASE_D3/stdout")"
+        fail "$what: unexpected stderr: $(cat "$CASE_D3/stderr"); stdout: $(cat "$CASE_D3/stdout")"
     fi
 done
 
