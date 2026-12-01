@@ -257,10 +257,8 @@ if [[ -n "$PIN" ]]; then
 fi
 
 after=$(claude plugin list --json | plugin_states)
-failed=""
-for plugin in "${PENDING[@]}"; do
-    grep -Fqx "$plugin" <<< "$after" || failed+="$(grep -E "(^|:)$plugin\$" <<< "$after") "
-done
+# Every plugin not current is listed with its "missing:" or "moved:" prefix.
+failed=$(sed -n '/:/p' <<< "$after" | paste -sd ' ' -)
 if [[ -n "$failed" ]]; then
     echo "[install-plugins] warning: after installing, these are still not current $where: $failed" >&2
     exit 1
