@@ -1,23 +1,12 @@
 #!/usr/bin/env bash
-# test_install_plugins.sh: unit tests for .claude/install-plugins.sh, which installs
-# the plugins a marketplace lists for the checkout that holds it, and for this
-# repository's SessionStart hook's call to it.
+# test_install_plugins.sh: tests for .claude/install-plugins.sh and this
+# repository's SessionStart hook's call to it. Ported from
+# aunger/gallery-button-for-pixel-camera's scripts/test_install_plugins.sh (e180c65).
 #
-# Ported from aunger/gallery-button-for-pixel-camera's scripts/test_install_plugins.sh
-# (at e180c65) when the script moved here.
-#
-# The behavioral cases run a copy of the real script from outside the fixture
-# checkout, as a consumer's hook runs one it fetched, against a
-# fixture marketplace inside a git checkout: either a pinned one (git-subdir
-# sources, one `sha`) or a directory one (path sources, no `sha`). A stub `claude`
-# first on PATH records every invocation and answers `claude plugin list --json`
-# from a state file. They check the commands the script runs and their order, the
-# early exits, its one line of stdout, and its failure handling, without the
-# network or a real Claude Code configuration.
-#
-# The wiring case reads .claude/settings.json.
-#
-# Always exits 0 on success, non-zero on failure.
+# Each case runs a copy of the script from outside a fixture git checkout, as a
+# consumer's hook runs a fetched one, on a pinned or a directory marketplace, with
+# a stub `claude` that records its commands and answers `plugin list --json` from
+# a state file. Exits 0 on success, non-zero on failure.
 
 set -uo pipefail
 
@@ -30,6 +19,7 @@ PASS=0
 FAIL=0
 pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
 fail() { echo "  FAIL: $1"; FAIL=$((FAIL + 1)); }
+section() { echo ""; echo "=== $1 ==="; }
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/install-plugins-test-XXXXXX")"
 TMP="$(cd "$TMP" && pwd -P)"
@@ -133,23 +123,12 @@ turn_off() {
     printf '{"enabledPlugins": {%s}}\n' "$entries" > "$case_dir/repo/.claude/settings.local.json"
 }
 
-# Runs the case's copy of the script, which is outside the checkout, from / (it
-# must not depend on the working directory or on where the script is), with the
-# marketplace directory as its argument and the stub first on PATH. Stdout and
-# stderr go to separate files. CLAUDECODE=1 is what Claude Code sets in its Bash
-# tool and its hooks, so the run is the one a session's hook or Bash tool makes,
-# wherever this test itself runs.
+# Runs the case's copy of the script from / on its marketplace directory, with
+# the stub first on PATH and CLAUDECODE set to $2 (default 1, as Claude Code's
+# hooks and Bash tool set it; "" for a run outside Claude Code).
 run_case() {
     local case_dir="$1"
-    (cd / && CLAUDECODE=1 PATH="$case_dir/bin:$PATH" bash "$case_dir/install-plugins.sh" "$(cat "$case_dir/marketplace-dir")" \
-        > "$case_dir/stdout" 2> "$case_dir/stderr")
-}
-
-# The same as from a cloud environment's Setup script before Claude Code launches,
-# or from a terminal: no CLAUDECODE, so no advice addressed to a running session.
-run_case_outside() {
-    local case_dir="$1"
-    (cd / && env -u CLAUDECODE PATH="$case_dir/bin:$PATH" bash "$case_dir/install-plugins.sh" "$(cat "$case_dir/marketplace-dir")" \
+    (cd / && CLAUDECODE="${2-1}" PATH="$case_dir/bin:$PATH" bash "$case_dir/install-plugins.sh" "$(cat "$case_dir/marketplace-dir")" \
         > "$case_dir/stdout" 2> "$case_dir/stderr")
 }
 
@@ -209,7 +188,7 @@ check_exit() {
     fi
 }
 
-echo "=== (a) installs, then updates, every plugin a pinned marketplace lists ==="
+section "(a) installs, then updates, every plugin a pinned marketplace lists"
 CASE_A="$TMP/a"
 make_case "$CASE_A" changes
 check_exit "$CASE_A"
@@ -225,8 +204,7 @@ else
     fail "the installs should run from the checkout's root, got state: $(cat "$CASE_A/state")"
 fi
 
-echo ""
-echo "=== (b) stdout is one line naming the plugins and asking for /reload-skills ==="
+section "(b) stdout is one line naming the plugins and asking for /reload-skills"
 if [[ "$(wc -l < "$CASE_A/stdout")" -eq 1 ]]; then
     pass "stdout is one line"
 else
@@ -241,8 +219,7 @@ else
     fail "the claude commands' output should go to stderr"
 fi
 
-echo ""
-echo "=== (c) plugins already at the pin: one list, nothing else ==="
+section "(c) plugins already at the pin: one list, nothing else"
 CASE_C="$TMP/c"
 make_case "$CASE_C" "" "$(installed_state "$CASE_C/repo" "$PIN")"
 check_exit "$CASE_C"
@@ -250,15 +227,13 @@ check_commands "$CASE_C" "plugin list --json" "only plugin list --json runs"
 check_stdout "$CASE_C" "[install-plugins] fixture-tools marketplace, pinned commit: already installed alpha beta. If a plugin skill is missing from this session, ask the user to run /reload-skills." \
     "it reports that the plugins were already installed"
 
-echo ""
-echo "=== (c2) another checkout's install at the pin does not count ==="
+section "(c2) another checkout's install at the pin does not count"
 CASE_C2="$TMP/c2"
 make_case "$CASE_C2" changes "$(installed_state "$TMP/elsewhere" "$PIN")"
 run_case "$CASE_C2"
 check_commands "$CASE_C2" "$(sequence "$CASE_C2" pinned alpha beta)" "the full sequence runs"
 
-echo ""
-echo "=== (c3) plugins at an earlier pin are moved, and stdout asks for a restart ==="
+section "(c3) plugins at an earlier pin are moved, and stdout asks for a restart"
 CASE_C3="$TMP/c3"
 make_case "$CASE_C3" changes "$(installed_state "$CASE_C3/repo" "$OLD_PIN")"
 check_exit "$CASE_C3"
@@ -266,8 +241,7 @@ check_commands "$CASE_C3" "$(sequence "$CASE_C3" pinned alpha beta)" "the full s
 check_stdout "$CASE_C3" "[install-plugins] fixture-tools marketplace, pinned commit: moved alpha beta. Ask the user to run /reload-skills, or to restart the session if a plugin moved." \
     "it names both as moved, and asks for a restart"
 
-echo ""
-echo "=== (c4) a plugin newly listed beside one at an earlier pin is reported as installed ==="
+section "(c4) a plugin newly listed beside one at an earlier pin is reported as installed"
 CASE_C4="$TMP/c4"
 make_case "$CASE_C4" changes "[$(entry alpha "$OLD_PIN" "$CASE_C4/repo")]"
 check_exit "$CASE_C4"
@@ -275,16 +249,14 @@ check_commands "$CASE_C4" "$(sequence "$CASE_C4" pinned alpha beta)" "the full s
 check_stdout "$CASE_C4" "[install-plugins] fixture-tools marketplace, pinned commit: installed beta; moved alpha. Ask the user to run /reload-skills, or to restart the session if a plugin moved." \
     "it names alpha as moved and beta as installed"
 
-echo ""
-echo "=== (c5) one plugin newly listed beside one at the pin: only it is installed ==="
+section "(c5) one plugin newly listed beside one at the pin: only it is installed"
 CASE_C5="$TMP/c5"
 make_case "$CASE_C5" changes "[$(entry alpha "$PIN" "$CASE_C5/repo")]"
 run_case "$CASE_C5"
 check_commands "$CASE_C5" "$(sequence "$CASE_C5" pinned beta)" "only beta is installed and updated, not alpha at the pin"
 check_stdout "$CASE_C5" "[install-plugins] fixture-tools marketplace, pinned commit: installed beta. "* "it names only beta"
 
-echo ""
-echo "=== (c6) a plugin turned off: no claude command runs, and stdout names it with the command to turn it on ==="
+section "(c6) a plugin turned off: no claude command runs, and stdout names it with the command to turn it on"
 CASE_C6="$TMP/c6"
 make_case "$CASE_C6" changes "[$(entry alpha "$PIN" "$CASE_C6/repo"), $(entry beta "$PIN" "$CASE_C6/repo" false)]"
 turn_off "$CASE_C6" beta
@@ -298,8 +270,7 @@ else
     fail "stdout should be one line, got: $(cat "$CASE_C6/stdout")"
 fi
 
-echo ""
-echo "=== (c7) a plugin turned off: one that is missing beside it is not installed either ==="
+section "(c7) a plugin turned off: one that is missing beside it is not installed either"
 CASE_C7="$TMP/c7"
 make_case "$CASE_C7" changes "[$(entry beta "$OLD_PIN" "$CASE_C7/repo" false)]"
 turn_off "$CASE_C7" beta
@@ -308,16 +279,14 @@ check_commands "$CASE_C7" "" "no claude command runs"
 check_stdout "$CASE_C7" "[install-plugins] Changed nothing, because "*" turns off beta. "* \
     "it names only beta as turned off"
 
-echo ""
-echo "=== (c8) an install whose settings entry is gone counts as missing, not turned off ==="
+section "(c8) an install whose settings entry is gone counts as missing, not turned off"
 CASE_C8="$TMP/c8"
 make_case "$CASE_C8" changes "[$(entry alpha "$PIN" "$CASE_C8/repo"), $(entry beta "$PIN" "$CASE_C8/repo" false)]"
 run_case "$CASE_C8"
 check_commands "$CASE_C8" "$(sequence "$CASE_C8" pinned beta)" "beta is installed again"
 check_stdout "$CASE_C8" "[install-plugins] fixture-tools marketplace, pinned commit: installed beta. "* "it reports beta as installed"
 
-echo ""
-echo "=== (c9) every plugin turned off: the line names both, with a command for each ==="
+section "(c9) every plugin turned off: the line names both, with a command for each"
 CASE_C9="$TMP/c9"
 make_case "$CASE_C9" changes "[$(entry alpha "$PIN" "$CASE_C9/repo" false), $(entry beta "$OLD_PIN" "$CASE_C9/repo" false)]"
 turn_off "$CASE_C9" alpha beta
@@ -326,8 +295,7 @@ check_commands "$CASE_C9" "" "no claude command runs, even for beta at an earlie
 check_stdout "$CASE_C9" "[install-plugins] Changed nothing, because $CASE_C9/repo/.claude/settings.local.json turns off alpha beta. Tell the user, who can turn each back on by running, in $CASE_C9/repo, \`claude plugin enable alpha@fixture-tools --scope local\`; \`claude plugin enable beta@fixture-tools --scope local\`; the next session start then installs the plugins." \
     "it names both, with a command for each"
 
-echo ""
-echo "=== (c10) a plugin set to false with no install for this checkout counts as turned off ==="
+section "(c10) a plugin set to false with no install for this checkout counts as turned off"
 # A moved checkout: settings.local.json moved with it, and the list still records
 # beta's install under the old path.
 CASE_C10="$TMP/c10"
@@ -337,16 +305,14 @@ check_exit "$CASE_C10"
 check_commands "$CASE_C10" "" "beta is not installed again"
 check_stdout "$CASE_C10" "[install-plugins] Changed nothing, because "*" turns off beta. "* "it names beta as turned off"
 
-echo ""
-echo "=== (c10b) false for a plugin the marketplace does not list, or from another marketplace, does not count ==="
+section "(c10b) false for a plugin the marketplace does not list, or from another marketplace, does not count"
 CASE_C10B="$TMP/c10b"
 make_case "$CASE_C10B" changes
 printf '{"enabledPlugins": {"gamma@fixture-tools": false, "alpha@other-tools": false}}\n' > "$CASE_C10B/repo/.claude/settings.local.json"
 check_exit "$CASE_C10B"
 check_commands "$CASE_C10B" "$(sequence "$CASE_C10B" pinned alpha beta)" "the full sequence runs"
 
-echo ""
-echo "=== (c13) a settings.local.json that is not valid JSON fails the run ==="
+section "(c13) a settings.local.json that is not valid JSON fails the run"
 CASE_C13="$TMP/c13"
 make_case "$CASE_C13" changes
 echo 'not json' > "$CASE_C13/repo/.claude/settings.local.json"
@@ -358,8 +324,7 @@ fi
 check_commands "$CASE_C13" "" "no claude command runs"
 check_stdout "$CASE_C13" "" "stdout is empty"
 
-echo ""
-echo "=== (d) a failing command stops the script with a non-zero exit ==="
+section "(d) a failing command stops the script with a non-zero exit"
 CASE_D="$TMP/d"
 make_case "$CASE_D" changes "[]" "plugin marketplace update"
 if run_case "$CASE_D"; then
@@ -378,8 +343,7 @@ else
     pass "a failed run prints nothing on stdout"
 fi
 
-echo ""
-echo "=== (d2) commands that succeed but leave a plugin off the pin fail the run ==="
+section "(d2) commands that succeed but leave a plugin off the pin fail the run"
 CASE_D2="$TMP/d2"
 make_case "$CASE_D2"
 run_case "$CASE_D2"
@@ -400,8 +364,7 @@ else
     fail "stderr should name the missing plugin, got: $(cat "$CASE_D2/stderr")"
 fi
 
-echo ""
-echo "=== (d3) a marketplace the script does not support is refused, before any claude command ==="
+section "(d3) a marketplace the script does not support is refused, before any claude command"
 # Each row: what the marketplace is, then its "plugins" array.
 GIT_SUBDIR='"source": "git-subdir", "url": "fixture/tools"'
 D3_CASES=(
@@ -442,8 +405,7 @@ for ((i = 0; i < ${#D3_CASES[@]}; i += 2)); do
     fi
 done
 
-echo ""
-echo "=== (d5) a marketplace directory outside any git checkout fails with git's status ==="
+section "(d5) a marketplace directory outside any git checkout fails with git's status"
 CASE_D5="$TMP/d5"
 make_case "$CASE_D5" changes
 rm -rf "$CASE_D5/repo/.git"
@@ -464,8 +426,7 @@ else
     fail "stderr should say it is not a git repository, got: $(cat "$CASE_D5/stderr"); stdout: $(cat "$CASE_D5/stdout")"
 fi
 
-echo ""
-echo "=== (d4) without exactly one argument, the script prints its usage and exits 2 ==="
+section "(d4) without exactly one argument, the script prints its usage and exits 2"
 for args in "" "one two"; do
     # shellcheck disable=SC2086 # $args is split on purpose.
     (cd / && bash "$INSTALL_SH" $args > "$TMP/d4-stdout" 2> "$TMP/d4-stderr")
@@ -477,8 +438,7 @@ for args in "" "one two"; do
     fi
 done
 
-echo ""
-echo "=== (e) this repository's SessionStart hook runs the script on its own marketplace ==="
+section "(e) this repository's SessionStart hook runs the script on its own marketplace"
 if python3 - "$SETTINGS" << 'PY'
 import json
 import sys
@@ -498,16 +458,14 @@ else
     fail "the SessionStart hook in .claude/settings.json should run .claude/install-plugins.sh \"\$CLAUDE_PROJECT_DIR\" under the CLAUDE_CODE_REMOTE guard"
 fi
 
-echo ""
-echo "=== (f) outside Claude Code, the line gives no advice for a running session ==="
+section "(f) outside Claude Code, the line gives no advice for a running session"
 CASE_F="$TMP/f"
 make_case "$CASE_F" changes
-run_case_outside "$CASE_F"
+run_case "$CASE_F" ""
 check_commands "$CASE_F" "$(sequence "$CASE_F" pinned alpha beta)" "a fresh install runs the full sequence"
 check_stdout "$CASE_F" "[install-plugins] fixture-tools marketplace, pinned commit: installed alpha beta." "it names the plugins, and nothing more"
 
-echo ""
-echo "=== (g) a directory marketplace: install, with no update pair ==="
+section "(g) a directory marketplace: install, with no update pair"
 CASE_G="$TMP/g"
 make_case "$CASE_G" changes "[]" "" directory
 check_exit "$CASE_G"
@@ -516,8 +474,7 @@ check_commands "$CASE_G" "$(sequence "$CASE_G" directory alpha beta)" \
 check_stdout "$CASE_G" "[install-plugins] fixture-tools marketplace: installed alpha beta. Ask the user to run /reload-skills, or to restart the session if a plugin moved." \
     "it names the plugins and the marketplace, with no pin"
 
-echo ""
-echo "=== (g2) a directory marketplace: every plugin enabled, whatever its version, is current ==="
+section "(g2) a directory marketplace: every plugin enabled, whatever its version, is current"
 CASE_G2="$TMP/g2"
 make_case "$CASE_G2" changes "$(installed_state "$CASE_G2/repo" "$OLD_PIN")" "" directory
 check_exit "$CASE_G2"
@@ -525,8 +482,7 @@ check_commands "$CASE_G2" "plugin list --json" "only plugin list --json runs"
 check_stdout "$CASE_G2" "[install-plugins] fixture-tools marketplace: already installed alpha beta. "* \
     "it reports them as already installed, not moved"
 
-echo ""
-echo "=== (g3) a directory marketplace: one missing beside one enabled is installed, and nothing is moved ==="
+section "(g3) a directory marketplace: one missing beside one enabled is installed, and nothing is moved"
 CASE_G3="$TMP/g3"
 make_case "$CASE_G3" changes "[$(entry alpha "$OLD_PIN" "$CASE_G3/repo")]" "" directory
 check_exit "$CASE_G3"
@@ -534,8 +490,7 @@ check_commands "$CASE_G3" "$(sequence "$CASE_G3" directory beta)" "only beta is 
 check_stdout "$CASE_G3" "[install-plugins] fixture-tools marketplace: installed beta. Ask the user to run /reload-skills, or to restart the session if a plugin moved." \
     "it names beta as installed"
 
-echo ""
-echo "=== (g4) a directory marketplace: a plugin turned off changes nothing ==="
+section "(g4) a directory marketplace: a plugin turned off changes nothing"
 CASE_G4="$TMP/g4"
 make_case "$CASE_G4" changes "[]" "" directory
 turn_off "$CASE_G4" alpha
@@ -543,8 +498,7 @@ check_exit "$CASE_G4"
 check_commands "$CASE_G4" "" "no claude command runs"
 check_stdout "$CASE_G4" "[install-plugins] Changed nothing, because "*" turns off alpha. "* "it names alpha as turned off"
 
-echo ""
-echo "=== (h) the root is the checkout that holds the marketplace, given as a relative path ==="
+section "(h) the root is the checkout that holds the marketplace, given as a relative path"
 CASE_H="$TMP/h"
 make_case "$CASE_H" changes
 (cd "$CASE_H/repo/.claude" && CLAUDECODE=1 PATH="$CASE_H/bin:$PATH" bash "$CASE_H/install-plugins.sh" fixture-tools \
@@ -561,8 +515,7 @@ else
     fail "the installs should be recorded for $CASE_H/repo, got state: $(cat "$CASE_H/state")"
 fi
 
-echo ""
-echo "=== (h2) CDPATH does not redirect a relative marketplace directory ==="
+section "(h2) CDPATH does not redirect a relative marketplace directory"
 CASE_H2="$TMP/h2"
 make_case "$CASE_H2" changes
 mkdir -p "$CASE_H2/decoy/fixture-tools"
