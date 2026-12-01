@@ -1,88 +1,37 @@
 #!/usr/bin/env bash
 # .claude/install-plugins.sh: install every plugin a Claude Code marketplace lists,
-# at local scope, for the checkout that holds the marketplace, or move them to the
-# commit it pins.
+# at local scope, for the git checkout that holds the marketplace, or move them to
+# the commit it pins. A consumer's SessionStart hook fetches and runs it: see the
+# orchestrate plugin's README, "Installing from a `SessionStart` hook".
 #
 # Usage: install-plugins.sh <marketplace-dir>
 #
-# <marketplace-dir> holds .claude-plugin/marketplace.json. It is one of:
-#
-# - A consumer's pinned marketplace, such as .claude/gb4pc-tools in
-#   aunger/gallery-button-for-pixel-camera: every entry is a git-subdir source in
-#   aunger/dot-and-tilde, and all of them pin the same `sha`. Claude Code fetches
-#   each pinned folder itself and caches it.
-# - This repository's own directory marketplace, whose directory is the repository
-#   root: the entries are paths, with no `sha`, and each plugin loads in place from
-#   the checkout, so an edit under plugins/ takes effect at the next session start
-#   or /reload-plugins.
-#
+# <marketplace-dir> holds .claude-plugin/marketplace.json, one of:
+# - a pinned marketplace (a consumer's .claude/<name>): git-subdir entries at one
+#   url and one full sha. Plugins missing or at another commit are installed, then
+#   moved to the pin with `claude plugin marketplace update` and `plugin update`.
+# - a directory marketplace (this repository's root): "./" path entries, loaded in
+#   place. Plugins missing are installed; any enabled plugin is current.
 # Any other marketplace, empty or mixed, is refused.
 #
-# The repository root is the top level of the git work tree that holds
-# <marketplace-dir>, not the directory of this script: a consumer's SessionStart
-# hook fetches this script at the commit its marketplace pins and runs it with
-# `bash -c`, from no file in the checkout (the orchestrate plugin's README,
-# "Installing from a `SessionStart` hook").
-# The script runs its commands from that root, so that is the project they are
-# recorded for wherever it is started from.
+# The checkout is the git top level of <marketplace-dir>, not this script's
+# directory, and the commands run there. When .claude/settings.local.json there
+# sets any listed plugin to false, the script changes nothing (installing would
+# turn a turned-off dependency back on) and prints the line
+#   [install-plugins] Changed nothing, because ... turns off <plugins>. ...
+# with a `claude plugin enable` command for each.
 #
-# The marketplace and the installs are at local scope: Claude Code records them in
-# the root's .claude/settings.local.json (gitignored), so the plugins and their
-# hooks are enabled in that checkout only, not in the user's other projects.
-#
-# `claude plugin marketplace add` comes first and names this checkout's copy of the
-# marketplace. Claude Code keeps one source per marketplace name for the whole user,
-# and the add re-points it here when another checkout (a second clone, a worktree, a
-# moved repository) added it first; `plugin install --marketplace <path>` would
-# instead refuse a name that is already added from a different path.
-#
-# With a pin, installing a plugin that is already installed and enabled does
-# nothing, whatever the pin now says, so after the installs the script runs the
-# update pair: `claude plugin marketplace update` re-reads the marketplace, and
-# `claude plugin update` moves the one plugin it names to the new pin. A dependency
-# is not updated with its dependent, so every plugin is named, github-supplement
-# included. Without a pin there is nothing to move, so the pair is skipped and an
-# enabled plugin counts as current.
-#
-# If .claude/settings.local.json turns off any plugin the marketplace lists (sets
-# it to false), the script changes nothing and says so: `claude plugin install`
-# turns a plugin's turned-off dependencies back on, and orchestrate depends on
-# github-supplement. Its one line names the plugins and the `claude plugin enable`
-# command for each. The state can outlast a session through a cloud environment's
-# cache, and while it holds, a new pin does not reach this checkout. Only that file
-# is read: a plugin turned off in another settings file counts as missing and is
-# installed.
-#
-# All of the installing is skipped when one `claude plugin list --json` already
-# shows every plugin enabled for this checkout, at the pinned commit when there is
-# one (its version starts with the pin's first 12 hex digits). That is the usual
-# case: a SessionStart hook runs this on every SessionStart, including resume,
-# /clear and compaction. An install whose entry in settings.local.json is gone
-# (after a re-clone or `git clean -fdx`) lists as not enabled, so it is installed
-# again.
-#
-# A cloud session with more than one repository attached has their parent
-# directory as its project, so the plugins this installs for one checkout do not
-# load there. A cloud environment's Setup script can also run it before Claude Code
-# launches, which then loads the plugins at startup (aunger/dot-and-tilde#1). A
-# plugin installed while Claude Code is running loads only after the user runs
-# /reload-skills; one that `plugin update` moved to a new pin takes effect only
-# after Claude Code restarts, as that command itself says.
-#
-# Output: the claude commands' own output goes to stderr. Stdout is one line, which
-# a SessionStart hook passes into the session's context:
+# Otherwise stdout is one line, which a SessionStart hook passes into the session's
+# context, and the claude commands' own output goes to stderr:
 #   [install-plugins] <name> marketplace[, pinned commit]: <what>.<advice>
-# where <what> is "already installed ...", or "installed ...; moved ...", and
-# <advice>, what to ask the user for, is given only inside Claude Code, which sets
-# CLAUDECODE=1 in its Bash tool and its hooks. A plugin turned off gives the
-# "Changed nothing" line above instead.
+# <what> is "already installed ..." or "installed ...; moved ...". <advice>, what
+# to ask the user for, is given only inside Claude Code (CLAUDECODE=1).
 #
-# Exit status: 0 when every plugin is current or the run changed nothing because
-# one is turned off; 1 for a marketplace that is refused (see above), a marketplace
-# or settings.local.json that cannot be read, or commands that succeed but leave a
-# plugin not current; 2 for a wrong number of arguments; otherwise the status of
-# the first command that fails, such as git's 128 for a marketplace directory
-# outside a git checkout.
+# Exit status: 0 when every plugin is current or a plugin is turned off; 1 for a
+# refused marketplace, a marketplace or settings.local.json that cannot be read,
+# or commands that succeed but leave a plugin not current; 2 for a wrong number of
+# arguments; otherwise the status of the first command that fails, such as git's
+# 128 for a marketplace directory outside a git checkout.
 
 set -euo pipefail
 
@@ -200,10 +149,12 @@ if [[ -z "$pending" ]]; then
     what="already installed ${PLUGINS[*]}"
     advice=" If a plugin skill is missing from this session, ask the user to run /reload-skills."
 else
+    # Re-points the marketplace name here if another checkout added it first.
     claude plugin marketplace add "$MARKETPLACE_DIR" --scope local >&2
     for plugin in $pending; do
         claude plugin install "$plugin@$MARKETPLACE" --scope local >&2
     done
+    # Installing leaves an installed plugin where it was; update moves it to the pin.
     if [[ -n "$PIN" ]]; then
         claude plugin marketplace update "$MARKETPLACE" >&2
         for plugin in $pending; do
