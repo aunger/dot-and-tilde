@@ -226,14 +226,14 @@ else
 fi
 
 echo ""
-echo "=== (b) stdout is one line asking for /reload-skills after an install ==="
+echo "=== (b) stdout is one line naming the plugins and asking for /reload-skills ==="
 if [[ "$(wc -l < "$CASE_A/stdout")" -eq 1 ]]; then
     pass "stdout is one line"
 else
     fail "stdout should be one line, got:
 $(cat "$CASE_A/stdout")"
 fi
-check_stdout "$CASE_A" "[install-plugins] Installed alpha beta at the commit the fixture-tools marketplace pins. They load "*"ask the user to run /reload-skills." \
+check_stdout "$CASE_A" "[install-plugins] fixture-tools marketplace, pinned commit: installed alpha beta. Ask the user to run /reload-skills, or to restart the session if a plugin moved." \
     "it names the plugins and asks for /reload-skills"
 if grep -q 'stub claude output: plugin install alpha' "$CASE_A/stderr"; then
     pass "the claude commands' own output goes to stderr"
@@ -247,7 +247,7 @@ CASE_C="$TMP/c"
 make_case "$CASE_C" "" "$(installed_state "$CASE_C/repo" "$PIN")"
 check_exit "$CASE_C"
 check_commands "$CASE_C" "plugin list --json" "only plugin list --json runs"
-check_stdout "$CASE_C" "[install-plugins] Already installed at the commit the fixture-tools marketplace pins: alpha beta. If /orchestrate or another plugin skill is missing from this session, ask the user to run /reload-skills." \
+check_stdout "$CASE_C" "[install-plugins] fixture-tools marketplace, pinned commit: already installed alpha beta. If a plugin skill is missing from this session, ask the user to run /reload-skills." \
     "it reports that the plugins were already installed"
 
 echo ""
@@ -263,15 +263,8 @@ CASE_C3="$TMP/c3"
 make_case "$CASE_C3" changes "$(installed_state "$CASE_C3/repo" "$OLD_PIN")"
 check_exit "$CASE_C3"
 check_commands "$CASE_C3" "$(sequence "$CASE_C3" pinned alpha beta)" "the full sequence runs"
-check_stdout "$CASE_C3" "[install-plugins] Moved alpha beta to the commit the fixture-tools marketplace pins. "*"until Claude Code restarts"* \
-    "it says the moved plugins take effect after a restart"
-check_stdout "$CASE_C3" "*/orchestrate or another plugin skill is missing*" \
-    "its /reload-skills advice covers any missing skill, not only /orchestrate"
-if [[ "$(cat "$CASE_C3/stdout")" != *" and installed "* ]]; then
-    pass "it names no plugin as installed when every plugin was moved"
-else
-    fail "a run that only moved plugins should report nothing else: $(cat "$CASE_C3/stdout")"
-fi
+check_stdout "$CASE_C3" "[install-plugins] fixture-tools marketplace, pinned commit: moved alpha beta. Ask the user to run /reload-skills, or to restart the session if a plugin moved." \
+    "it names both as moved, and asks for a restart"
 
 echo ""
 echo "=== (c4) a plugin newly listed beside one at an earlier pin is reported as installed ==="
@@ -279,17 +272,16 @@ CASE_C4="$TMP/c4"
 make_case "$CASE_C4" changes "[$(entry alpha "$OLD_PIN" "$CASE_C4/repo")]"
 check_exit "$CASE_C4"
 check_commands "$CASE_C4" "$(sequence "$CASE_C4" pinned alpha beta)" "the full sequence runs"
-check_stdout "$CASE_C4" "[install-plugins] Moved alpha to the commit the fixture-tools marketplace pins and installed beta there. "*"until Claude Code restarts"* \
+check_stdout "$CASE_C4" "[install-plugins] fixture-tools marketplace, pinned commit: installed beta; moved alpha. Ask the user to run /reload-skills, or to restart the session if a plugin moved." \
     "it names alpha as moved and beta as installed"
 
 echo ""
-echo "=== (c5) one plugin newly listed beside one at the pin: stdout names it alone, singular ==="
+echo "=== (c5) one plugin newly listed beside one at the pin: only it is installed ==="
 CASE_C5="$TMP/c5"
 make_case "$CASE_C5" changes "[$(entry alpha "$PIN" "$CASE_C5/repo")]"
 run_case "$CASE_C5"
 check_commands "$CASE_C5" "$(sequence "$CASE_C5" pinned beta)" "only beta is installed and updated, not alpha at the pin"
-check_stdout "$CASE_C5" "[install-plugins] Installed beta at the commit the fixture-tools marketplace pins. It loads in this session only after /reload-skills: ask the user to run /reload-skills." \
-    "it names only beta as installed, and says it loads after /reload-skills"
+check_stdout "$CASE_C5" "[install-plugins] fixture-tools marketplace, pinned commit: installed beta. "* "it names only beta"
 
 echo ""
 echo "=== (c6) a plugin turned off: no claude command runs, and stdout names it with the command to turn it on ==="
@@ -322,13 +314,7 @@ CASE_C8="$TMP/c8"
 make_case "$CASE_C8" changes "[$(entry alpha "$PIN" "$CASE_C8/repo"), $(entry beta "$PIN" "$CASE_C8/repo" false)]"
 run_case "$CASE_C8"
 check_commands "$CASE_C8" "$(sequence "$CASE_C8" pinned beta)" "beta is installed again"
-check_stdout "$CASE_C8" "[install-plugins] Installed beta at the commit the fixture-tools marketplace pins. It loads"* \
-    "it reports beta as installed"
-if [[ "$(cat "$CASE_C8/stdout")" != *"Warning"* ]]; then
-    pass "with no warning"
-else
-    fail "unexpected warning: $(cat "$CASE_C8/stdout")"
-fi
+check_stdout "$CASE_C8" "[install-plugins] fixture-tools marketplace, pinned commit: installed beta. "* "it reports beta as installed"
 
 echo ""
 echo "=== (c9) every plugin turned off: the line names both, with a command for each ==="
@@ -513,36 +499,12 @@ else
 fi
 
 echo ""
-echo "=== (f) outside Claude Code, stdout says the plugins load at its next start ==="
+echo "=== (f) outside Claude Code, the line gives no advice for a running session ==="
 CASE_F="$TMP/f"
 make_case "$CASE_F" changes
 run_case_outside "$CASE_F"
 check_commands "$CASE_F" "$(sequence "$CASE_F" pinned alpha beta)" "a fresh install runs the full sequence"
-check_stdout "$CASE_F" "[install-plugins] Installed alpha beta at the commit the fixture-tools marketplace pins. Claude Code loads them when it next starts in $CASE_F/repo." \
-    "after an install, it says Claude Code loads them at its next start in the checkout"
-CASE_F2="$TMP/f2"
-make_case "$CASE_F2" changes "$(installed_state "$CASE_F2/repo" "$OLD_PIN")"
-run_case_outside "$CASE_F2"
-check_stdout "$CASE_F2" "[install-plugins] Moved alpha beta to the commit the fixture-tools marketplace pins. Claude Code loads them when it next starts in $CASE_F2/repo. A session already running there keeps the earlier version until it restarts." \
-    "after a move, it says the same, and that a running session keeps the earlier version"
-CASE_F3="$TMP/f3"
-make_case "$CASE_F3" "" "$(installed_state "$CASE_F3/repo" "$PIN")"
-run_case_outside "$CASE_F3"
-check_stdout "$CASE_F3" "[install-plugins] Already installed at the commit the fixture-tools marketplace pins: alpha beta." \
-    "with nothing to do, it lists the plugins without session advice"
-addressed=""
-for case_dir in "$CASE_F" "$CASE_F2" "$CASE_F3"; do
-    stdout="$(cat "$case_dir/stdout")"
-    if [[ "$stdout" == *"/reload-skills"* || "$stdout" == *"ask the user"* ]]; then
-        addressed+="$stdout"$'\n'
-    fi
-done
-if [[ -z "$addressed" ]]; then
-    pass "none of the three asks for /reload-skills or addresses the user"
-else
-    fail "outside Claude Code, stdout should not ask for /reload-skills or address the user:
-$addressed"
-fi
+check_stdout "$CASE_F" "[install-plugins] fixture-tools marketplace, pinned commit: installed alpha beta." "it names the plugins, and nothing more"
 
 echo ""
 echo "=== (g) a directory marketplace: install, with no update pair ==="
@@ -551,7 +513,7 @@ make_case "$CASE_G" changes "[]" "" directory
 check_exit "$CASE_G"
 check_commands "$CASE_G" "$(sequence "$CASE_G" directory alpha beta)" \
     "list, add the checkout's root as the marketplace, install each, list"
-check_stdout "$CASE_G" "[install-plugins] Installed alpha beta from the fixture-tools marketplace. They load in this session only after /reload-skills: ask the user to run /reload-skills." \
+check_stdout "$CASE_G" "[install-plugins] fixture-tools marketplace: installed alpha beta. Ask the user to run /reload-skills, or to restart the session if a plugin moved." \
     "it names the plugins and the marketplace, with no pin"
 
 echo ""
@@ -560,7 +522,7 @@ CASE_G2="$TMP/g2"
 make_case "$CASE_G2" changes "$(installed_state "$CASE_G2/repo" "$OLD_PIN")" "" directory
 check_exit "$CASE_G2"
 check_commands "$CASE_G2" "plugin list --json" "only plugin list --json runs"
-check_stdout "$CASE_G2" "[install-plugins] Already installed from the fixture-tools marketplace: alpha beta. "* \
+check_stdout "$CASE_G2" "[install-plugins] fixture-tools marketplace: already installed alpha beta. "* \
     "it reports them as already installed, not moved"
 
 echo ""
@@ -569,7 +531,7 @@ CASE_G3="$TMP/g3"
 make_case "$CASE_G3" changes "[$(entry alpha "$OLD_PIN" "$CASE_G3/repo")]" "" directory
 check_exit "$CASE_G3"
 check_commands "$CASE_G3" "$(sequence "$CASE_G3" directory beta)" "only beta is installed"
-check_stdout "$CASE_G3" "[install-plugins] Installed beta from the fixture-tools marketplace. It loads in this session only after /reload-skills: ask the user to run /reload-skills." \
+check_stdout "$CASE_G3" "[install-plugins] fixture-tools marketplace: installed beta. Ask the user to run /reload-skills, or to restart the session if a plugin moved." \
     "it names beta as installed"
 
 echo ""

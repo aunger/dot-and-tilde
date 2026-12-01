@@ -154,7 +154,7 @@ if run_bootstrap "$CASE_B"; then
 else
     fail "the lines should exit 0: $(cat "$CASE_B/stderr")"
 fi
-check_one_line "$CASE_B" "[install-plugins] Installed alpha beta at the commit the fixture-tools marketplace pins. They load in this session only after /reload-skills: ask the user to run /reload-skills." \
+check_one_line "$CASE_B" "[install-plugins] fixture-tools marketplace, pinned commit: installed alpha beta. Ask the user to run /reload-skills, or to restart the session if a plugin moved." \
     "stdout is the script's one line, naming the installed plugins"
 if grep -qx "plugin marketplace add $CASE_B/consumer/.claude/gb4pc-tools --scope local" "$CASE_B/claude-args.log"; then
     pass "the script added the consumer's marketplace"

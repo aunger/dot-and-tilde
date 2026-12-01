@@ -70,12 +70,12 @@
 # after Claude Code restarts, as that command itself says.
 #
 # Output: the claude commands' own output goes to stderr. Stdout is one line, which
-# a SessionStart hook passes into the session's context: whether the run changed
-# anything, and so what to ask the user for. That advice is for a running session,
-# so the line gives it only inside Claude Code, which sets CLAUDECODE=1 in its Bash
-# tool and its hooks. Run anywhere else, such as from a cloud environment's Setup
-# script or from a terminal, the line says instead that Claude Code loads the
-# plugins when it next starts in the checkout.
+# a SessionStart hook passes into the session's context:
+#   [install-plugins] <name> marketplace[, pinned commit]: <what>.<advice>
+# where <what> is "already installed ...", or "installed ...; moved ...", and
+# <advice>, what to ask the user for, is given only inside Claude Code, which sets
+# CLAUDECODE=1 in its Bash tool and its hooks. A plugin turned off gives the
+# "Changed nothing" line above instead.
 #
 # Exit status: 0 when every plugin is current or the run changed nothing because
 # one is turned off; 1 for a marketplace that is refused (see above), a marketplace
@@ -130,11 +130,8 @@ while IFS= read -r name; do
     PLUGINS+=("$name")
 done < <(sed 1,2d <<< "$config")
 
-if [[ -n "$PIN" ]]; then
-    where="at the commit the $MARKETPLACE marketplace pins"
-else
-    where="from the $MARKETPLACE marketplace"
-fi
+label="$MARKETPLACE marketplace"
+[[ -n "$PIN" ]] && label+=", pinned commit"
 
 # Prints the plugins that .claude/settings.local.json sets to false, one per line.
 # Claude Code writes that file, so one it cannot parse fails the run.
@@ -193,71 +190,35 @@ if [[ -n "$off" ]]; then
     exit 0
 fi
 
-# Whether a running Claude Code session reads stdout: see "Output" above.
-in_session=false
-[[ "${CLAUDECODE:-}" == "1" ]] && in_session=true
-next_start="Claude Code loads them when it next starts in $REPO_ROOT."
-
 before=$(claude plugin list --json | plugin_states)
-
-# The plugins to work on: those missing or at another version.
-PENDING=()
-while IFS= read -r line; do
-    case "$line" in
-        missing:* | moved:*) PENDING+=("${line#*:}") ;;
-    esac
-done <<< "$before"
-
-if [[ ${#PENDING[@]} -eq 0 ]]; then
-    if $in_session; then
-        advice=" If /orchestrate or another plugin skill is missing from this session, ask the user to run /reload-skills."
-    else
-        advice=""
-    fi
-    echo "[install-plugins] Already installed $where: ${PLUGINS[*]}.$advice"
-    exit 0
-fi
-
-claude plugin marketplace add "$MARKETPLACE_DIR" --scope local >&2
-for plugin in "${PENDING[@]}"; do
-    claude plugin install "$plugin@$MARKETPLACE" --scope local >&2
-done
-if [[ -n "$PIN" ]]; then
-    claude plugin marketplace update "$MARKETPLACE" >&2
-    for plugin in "${PENDING[@]}"; do
-        claude plugin update "$plugin@$MARKETPLACE" --scope local >&2
-    done
-fi
-
-after=$(claude plugin list --json | plugin_states)
-# Every plugin not current is listed with its "missing:" or "moved:" prefix.
-failed=$(sed -n '/:/p' <<< "$after" | paste -sd ' ' -)
-if [[ -n "$failed" ]]; then
-    echo "[install-plugins] warning: after installing, these are still not current $where: $failed" >&2
-    exit 1
-fi
-
-# Name what changed: plugins at another version were moved, and plugins with no
-# install for this checkout (a plugin newly listed, say) were installed.
-moved=$(sed -n 's/^moved://p' <<< "$before" | paste -sd ' ' -)
+# The plugins to work on, in the marketplace's order: those missing or moved.
+pending=$(sed -n 's/^[a-z]*://p' <<< "$before")
 added=$(sed -n 's/^missing://p' <<< "$before" | paste -sd ' ' -)
-if [[ -n "$moved" ]]; then
-    changed="Moved $moved to the commit the $MARKETPLACE marketplace pins"
-    if [[ -n "$added" ]]; then
-        changed+=" and installed $added there"
-    fi
-    if $in_session; then
-        echo "[install-plugins] $changed. A plugin that was already loaded keeps its earlier version until Claude Code restarts: ask the user to restart the session, or to run /reload-skills if /orchestrate or another plugin skill is missing."
-    else
-        echo "[install-plugins] $changed. $next_start A session already running there keeps the earlier version until it restarts."
-    fi
-elif $in_session; then
-    if [[ $(wc -w <<< "$added") -gt 1 ]]; then
-        they="They load"
-    else
-        they="It loads"
-    fi
-    echo "[install-plugins] Installed $added $where. $they in this session only after /reload-skills: ask the user to run /reload-skills."
+moved=$(sed -n 's/^moved://p' <<< "$before" | paste -sd ' ' -)
+
+if [[ -z "$pending" ]]; then
+    what="already installed ${PLUGINS[*]}"
+    advice=" If a plugin skill is missing from this session, ask the user to run /reload-skills."
 else
-    echo "[install-plugins] Installed $added $where. $next_start"
+    claude plugin marketplace add "$MARKETPLACE_DIR" --scope local >&2
+    for plugin in $pending; do
+        claude plugin install "$plugin@$MARKETPLACE" --scope local >&2
+    done
+    if [[ -n "$PIN" ]]; then
+        claude plugin marketplace update "$MARKETPLACE" >&2
+        for plugin in $pending; do
+            claude plugin update "$plugin@$MARKETPLACE" --scope local >&2
+        done
+    fi
+    # Every plugin not current is listed with its "missing:" or "moved:" prefix.
+    failed=$(claude plugin list --json | plugin_states | sed -n '/:/p' | paste -sd ' ' -)
+    if [[ -n "$failed" ]]; then
+        echo "[install-plugins] warning: $label: still not current after installing: $failed" >&2
+        exit 1
+    fi
+    what="${added:+installed $added}${added:+${moved:+; }}${moved:+moved $moved}"
+    advice=" Ask the user to run /reload-skills, or to restart the session if a plugin moved."
 fi
+# The advice is for a running session, which sets CLAUDECODE=1.
+[[ "${CLAUDECODE:-}" == "1" ]] || advice=""
+echo "[install-plugins] $label: $what.$advice"
