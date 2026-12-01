@@ -360,41 +360,17 @@ check_exit "$CASE_C10B"
 check_commands "$CASE_C10B" "$(sequence "$CASE_C10B" pinned alpha beta)" "the full sequence runs"
 
 echo ""
-echo "=== (c13) a settings file whose enabledPlugins is not an object is ignored, and stdout says so once ==="
-C13_SHAPES=('{"enabledPlugins": null}' '[]' '{"enabledPlugins": ["beta@fixture-tools"]}' 'not json')
-C13_REASONS=("its enabledPlugins is not a JSON object" "it is not a JSON object" "its enabledPlugins is not a JSON object" "it is not valid JSON")
-for i in "${!C13_SHAPES[@]}"; do
-    shape="${C13_SHAPES[$i]}"
-    CASE_C13="$TMP/c13-$i"
-    # beta is listed but not enabled, the state in which a false would count.
-    make_case "$CASE_C13" changes "[$(entry alpha "$PIN" "$CASE_C13/repo"), $(entry beta "$PIN" "$CASE_C13/repo" false)]"
-    printf '%s\n' "$shape" > "$CASE_C13/repo/.claude/settings.local.json"
-    if run_case "$CASE_C13"; then
-        pass "$shape: the script exits 0"
-    else
-        fail "$shape: the script should exit 0: $(cat "$CASE_C13/stderr")"
-    fi
-    if [[ "$(cat "$CASE_C13/stdout")" == "[install-plugins] Installed beta at the commit "* ]]; then
-        pass "$shape: the missing plugin is installed"
-    else
-        fail "$shape: unexpected stdout: $(cat "$CASE_C13/stdout")"
-    fi
-    if [[ "$(grep -oF "Warning: ignored $CASE_C13/repo/.claude/settings.local.json because ${C13_REASONS[$i]}," "$CASE_C13/stdout" | wc -l)" -eq 1 ]]; then
-        pass "$shape: stdout warns once that the file was ignored, and why"
-    else
-        fail "$shape: expected one warning on stdout: $(cat "$CASE_C13/stdout")"
-    fi
-done
-
-echo ""
-echo "=== (c15) an ignored settings file is reported when nothing needs installing too ==="
-CASE_C15="$TMP/c15"
-make_case "$CASE_C15" changes "$(installed_state "$CASE_C15/repo" "$PIN")"
-printf '{"enabledPlugins": {"alpha@fixture-tools": true,}}\n' > "$CASE_C15/repo/.claude/settings.local.json"
-run_case "$CASE_C15"
-check_commands "$CASE_C15" "plugin list --json" "only plugin list --json runs"
-check_stdout "$CASE_C15" "[install-plugins] Already installed at the commit "*"Warning: ignored $CASE_C15/repo/.claude/settings.local.json because it is not valid JSON,"* \
-    "stdout warns that the file was ignored"
+echo "=== (c13) a settings.local.json that is not valid JSON fails the run ==="
+CASE_C13="$TMP/c13"
+make_case "$CASE_C13" changes
+echo 'not json' > "$CASE_C13/repo/.claude/settings.local.json"
+if run_case "$CASE_C13"; then
+    fail "the script should exit non-zero"
+else
+    pass "the script exits non-zero"
+fi
+check_commands "$CASE_C13" "" "no claude command runs"
+check_stdout "$CASE_C13" "" "stdout is empty"
 
 echo ""
 echo "=== (d) a failing command stops the script with a non-zero exit ==="

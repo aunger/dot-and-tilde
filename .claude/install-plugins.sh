@@ -54,8 +54,7 @@
 # command for each. The state can outlast a session through a cloud environment's
 # cache, and while it holds, a new pin does not reach this checkout. Only that file
 # is read: a plugin turned off in another settings file counts as missing and is
-# installed. A file that is not valid JSON, or whose enabledPlugins is not a JSON
-# object, is ignored, and the output says so.
+# installed.
 #
 # All of the installing is skipped when one `claude plugin list --json` already
 # shows every plugin enabled for this checkout, at the pinned commit when there is
@@ -82,10 +81,11 @@
 # plugins when it next starts in the checkout.
 #
 # Exit status: 0 when every plugin is current or the run changed nothing because
-# one is turned off; 1 for a marketplace that is refused (see above) or cannot be
-# read, or when the commands succeed but a plugin is still not current; 2 for a
-# wrong number of arguments; otherwise the status of the first command that fails,
-# such as git's 128 for a marketplace directory outside a git checkout.
+# one is turned off; 1 for a marketplace that is refused (see above), a marketplace
+# or settings.local.json that cannot be read, or commands that succeed but leave a
+# plugin not current; 2 for a wrong number of arguments; otherwise the status of
+# the first command that fails, such as git's 128 for a marketplace directory
+# outside a git checkout.
 
 set -euo pipefail
 
@@ -142,28 +142,16 @@ else
 fi
 
 # Prints the plugins that .claude/settings.local.json sets to false, one per line.
-# When the file is not valid JSON, or its enabledPlugins is not a JSON object, the
-# file is ignored, so none is printed, and the first line is "settings:ignored:"
-# and why.
+# Claude Code writes that file, so one it cannot parse fails the run.
 turned_off_plugins() {
     python3 -c '
 import json, sys
 marketplace, path = sys.argv[1], sys.argv[2]
-ignored = ""
 try:
     with open(path, encoding="utf-8") as handle:
-        settings = json.load(handle)
-except OSError:
-    settings = {}
-except ValueError:
-    settings, ignored = {}, "it is not valid JSON"
-if not isinstance(settings, dict):
-    settings, ignored = {}, "it is not a JSON object"
-enabled_plugins = settings.get("enabledPlugins", {})
-if not isinstance(enabled_plugins, dict):
-    enabled_plugins, ignored = {}, "its enabledPlugins is not a JSON object"
-if ignored:
-    print("settings:ignored:" + ignored)
+        enabled_plugins = json.load(handle).get("enabledPlugins", {})
+except FileNotFoundError:
+    enabled_plugins = {}
 for name in sys.argv[3:]:
     if enabled_plugins.get(name + "@" + marketplace) is False:
         print(name)
@@ -200,17 +188,7 @@ for name in sys.argv[4:]:
 ' "$MARKETPLACE" "$PIN" "$REPO_ROOT" "${PLUGINS[@]}"
 }
 
-settings=$(turned_off_plugins)
-
-# Appended to the one line of output when the settings file was ignored, since a
-# plugin turned off there may then have been installed and turned on.
-settings_warning=""
-ignored_because=$(sed -n 's/^settings:ignored://p' <<< "$settings")
-if [[ -n "$ignored_because" ]]; then
-    settings_warning=" Warning: ignored $REPO_ROOT/.claude/settings.local.json because $ignored_because, so no plugin counted as turned off; one the user turned off there may have been installed and turned on. Tell the user."
-fi
-
-off=$(grep -v '^settings:' <<< "$settings" | paste -sd ' ' - || true)
+off=$(turned_off_plugins | paste -sd ' ' -)
 if [[ -n "$off" ]]; then
     commands=""
     for plugin in $off; do
@@ -241,7 +219,7 @@ if [[ ${#PENDING[@]} -eq 0 ]]; then
     else
         advice=""
     fi
-    echo "[install-plugins] Already installed $where: ${PLUGINS[*]}.$advice$settings_warning"
+    echo "[install-plugins] Already installed $where: ${PLUGINS[*]}.$advice"
     exit 0
 fi
 
@@ -274,9 +252,9 @@ if [[ -n "$moved" ]]; then
         changed+=" and installed $added there"
     fi
     if $in_session; then
-        echo "[install-plugins] $changed. A plugin that was already loaded keeps its earlier version until Claude Code restarts: ask the user to restart the session, or to run /reload-skills if /orchestrate or another plugin skill is missing.$settings_warning"
+        echo "[install-plugins] $changed. A plugin that was already loaded keeps its earlier version until Claude Code restarts: ask the user to restart the session, or to run /reload-skills if /orchestrate or another plugin skill is missing."
     else
-        echo "[install-plugins] $changed. $next_start A session already running there keeps the earlier version until it restarts.$settings_warning"
+        echo "[install-plugins] $changed. $next_start A session already running there keeps the earlier version until it restarts."
     fi
 elif $in_session; then
     if [[ $(wc -w <<< "$added") -gt 1 ]]; then
@@ -284,7 +262,7 @@ elif $in_session; then
     else
         they="It loads"
     fi
-    echo "[install-plugins] Installed $added $where. $they in this session only after /reload-skills: ask the user to run /reload-skills.$settings_warning"
+    echo "[install-plugins] Installed $added $where. $they in this session only after /reload-skills: ask the user to run /reload-skills."
 else
-    echo "[install-plugins] Installed $added $where. $next_start$settings_warning"
+    echo "[install-plugins] Installed $added $where. $next_start"
 fi
