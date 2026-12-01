@@ -7,9 +7,9 @@
 # worktree sub-agent, gets the same scratchpad directory, so a helper one agent
 # leaves at its top level can be overwritten or run by another, which then
 # reports a result from a tree it never touched.
-# The host project's CLAUDE.md or AGENTS.md asks each agent to keep scratch
-# files under a subdirectory named after its worktree directory (the plugin's
-# README gives the rule to copy); this hook warns when a call strays from that.
+# scratchpad-rule.sh tells each agent to keep scratch files under
+# a subdirectory named after its worktree directory; this hook warns when a
+# call strays from that.
 #
 # What it checks: the Bash command, or the file_path (notebook_path for
 # NotebookEdit) of a Write or Edit, for every path that has a component named

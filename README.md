@@ -5,7 +5,7 @@ A Claude Code plugin marketplace of personal development tooling.
 | Plugin | What it is |
 | --- | --- |
 | [`orchestrate`](plugins/orchestrate/README.md) | A multi-agent development cycle for GitHub issues, started with `/orchestrate <issue>`. Depends on github-supplement. |
-| [`github-supplement`](plugins/github-supplement/README.md) | GitHub REST helpers the MCP tools lack, on the Bash tool's `PATH`, and `PostToolUse` hooks that fetch after sub-agents, read back GitHub writes, and keep worktree agents in their own scratchpad subdirectory. |
+| [`github-supplement`](plugins/github-supplement/README.md) | GitHub REST helpers the MCP tools lack, on the Bash tool's `PATH`, and hooks that fetch after sub-agents, read back GitHub writes, and give sub-agents the scratchpad rule, warning worktree agents that leave their own scratchpad subdirectory. |
 | [`bag-o-agents`](plugins/bag-o-agents/agents/) | General-purpose sub-agents: `deep-planner`. |
 | [`agent-citizenship`](plugins/agent-citizenship/README.md) | Skills for any project: `code-edit` for editing code, `pr-creation` for opening a pull request, `writing` for issue descriptions and comments. A project's `CLAUDE.md` or `AGENTS.md` names them and adds its own commands and files. |
 

@@ -11,4 +11,4 @@ If you dispatch a nested sub-agent with the Agent tool, follow these rules:
   If you are unsure whether you will need the results, use foreground.
 - **Never rely on a background sub-agent's output in the same turn.**
   Background sub-agents surface as task-notification events after you exit; their results are not available to you during the current turn.
-- Keep scratch files in a subdirectory of the shared scratchpad named after your worktree directory (`agent-<id>`), never at its top level, and before reporting a helper's result confirm it printed the worktree and `HEAD` it ran against.
+- Follow the scratchpad rule that github-supplement adds to every agent's context when it starts: your own subdirectory of the shared scratchpad, and the worktree and `HEAD` a helper's result came from.
