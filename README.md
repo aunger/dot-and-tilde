@@ -59,6 +59,9 @@ TEST_PATHS=$'plugins\ntests' ../vcs-automation/run-python-tests/run_tests.sh
 python3 plugins/orchestrate/scripts/ci_monitor/test_ci_monitor.py
 ```
 
+The action runs every `test_*.sh` under `plugins` and `tests` with bash, besides the Python tests, so `tests/test_install_plugins.sh` and `tests/test_install_bootstrap.sh` run there too.
+Run one alone with `bash tests/test_install_plugins.sh`.
+
 ## Repository automation
 
 The workflows in `.github/workflows` call [aunger/vcs-automation](https://github.com/aunger/vcs-automation)'s actions, each pinned to the commit of one release tag, with the tag in a comment, so Dependabot's `github-actions` entry bumps them together.
