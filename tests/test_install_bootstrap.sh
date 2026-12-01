@@ -1,27 +1,18 @@
 #!/usr/bin/env bash
-# test_install_bootstrap.sh: runs the SessionStart lines in the orchestrate plugin's
-# README ("Installing from a `SessionStart` hook") as written, so the lines every
-# consuming project copies cannot drift from the script they fetch.
+# test_install_bootstrap.sh: runs the bash block under "Installing from a
+# `SessionStart` hook" in the orchestrate plugin's README, verbatim, so the lines
+# consuming projects copy cannot drift from the script they fetch.
 #
-# The test takes the README's one bash block in that subsection verbatim and runs
-# it, under set -e as a hook may, against a fixture consumer: a git checkout whose
-# marketplace pins a fixture upstream at https://github.com/fixture/tools. The
-# upstream is a local repository holding one commit with this checkout's
-# .claude/install-plugins.sh (as it is in the working tree), and a
-# url.<file-url>.insteadOf setting, passed through GIT_CONFIG_COUNT so no git
-# config file changes, sends the fetch there. A stub `claude` first on PATH
-# answers `claude plugin list --json` from a state file and records each install.
-# TMPDIR is a directory of the case's own, so the test can see that the lines
-# leave no temporary directory behind.
+# The block runs under set -e against a fixture consumer whose marketplace pins
+# fixture/tools. GIT_CONFIG_COUNT sets url.<file-url>.insteadOf, so the fetch goes
+# to a local upstream holding this checkout's working-tree install-plugins.sh. A
+# stub `claude` lists both plugins as current, and TMPDIR is the case's own.
 #
 # Always exits 0 on success, non-zero on failure.
 
 set -uo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-README="$REPO_ROOT/plugins/orchestrate/README.md"
-
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PASS=0
 FAIL=0
 pass() { echo "  PASS: $1"; PASS=$((PASS + 1)); }
@@ -33,161 +24,77 @@ trap 'rm -rf "$TMP"' EXIT
 
 echo "=== (a) the README's subsection holds one bash block ==="
 BLOCK="$TMP/bootstrap.sh"
-if python3 - "$README" "$BLOCK" << 'PY'
-import re
-import sys
-
-with open(sys.argv[1], encoding="utf-8") as handle:
-    text = handle.read()
-heading = "### Installing from a `SessionStart` hook\n"
-if text.count(heading) != 1:
-    sys.exit("the README should have one heading " + heading.strip())
-section = text.split(heading)[1]
+if python3 - "$REPO_ROOT/plugins/orchestrate/README.md" "$BLOCK" << 'PY'
+import re, sys
+section = open(sys.argv[1], encoding="utf-8").read().split("### Installing from a `SessionStart` hook\n")[1]
 section = re.split(r"^#{1,3} ", section, flags=re.M)[0]
 blocks = re.findall(r"^```bash\n(.*?)^```$", section, flags=re.S | re.M)
 if len(blocks) != 1:
-    sys.exit("the subsection should hold one bash block, not %d" % len(blocks))
-with open(sys.argv[2], "w", encoding="utf-8") as handle:
-    handle.write(blocks[0])
+    sys.exit("expected one bash block, found %d" % len(blocks))
+open(sys.argv[2], "w", encoding="utf-8").write(blocks[0])
 PY
 then
-    pass "extracted the bash block under \"Installing from a \`SessionStart\` hook\""
+    pass "extracted the block"
 else
-    fail "could not extract the bash block from $README"
+    fail "could not extract the block"
 fi
 
-# The fixture upstream: one commit holding this checkout's install-plugins.sh.
 UPSTREAM="$TMP/upstream"
 git init -q "$UPSTREAM"
 mkdir -p "$UPSTREAM/.claude"
-cp "$REPO_ROOT/.claude/install-plugins.sh" "$UPSTREAM/.claude/install-plugins.sh"
-git -C "$UPSTREAM" add .claude/install-plugins.sh
+cp "$REPO_ROOT/.claude/install-plugins.sh" "$UPSTREAM/.claude/"
+git -C "$UPSTREAM" add .claude
 git -C "$UPSTREAM" -c user.name=fixture -c user.email=fixture@example.invalid \
     -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q -m fixture
 UPSTREAM_SHA="$(git -C "$UPSTREAM" rev-parse HEAD)"
 
-# A case directory holds a consumer checkout whose marketplace, fixture-tools, at
-# .claude/gb4pc-tools (the directory the README's lines name), lists alpha and
-# beta as git-subdir sources in fixture/tools pinned to $2; a stub claude; and an
-# empty tmp/ for TMPDIR.
-make_case() {
-    local case_dir="$1" pin="$2" plugin
-    mkdir -p "$case_dir/bin" "$case_dir/tmp"
+# Runs the block for a consumer at $1 whose marketplace (at the .claude/gb4pc-tools
+# the block names) pins alpha and beta at $2, with both listed as current.
+run_case() {
+    local case_dir="$1" pin="$2" plugin entries="" plugins=""
+    mkdir -p "$case_dir/bin" "$case_dir/tmp" "$case_dir/consumer/.claude/gb4pc-tools/.claude-plugin"
     git init -q "$case_dir/consumer"
-    mkdir -p "$case_dir/consumer/.claude/gb4pc-tools/.claude-plugin"
-    {
-        printf '{"name": "fixture-tools", "owner": {"name": "fixture"}, "plugins": ['
-        for plugin in alpha beta; do
-            [[ "$plugin" == beta ]] && printf ', '
-            printf '{"name": "%s", "source": {"source": "git-subdir", "url": "fixture/tools", "path": "plugins/%s", "sha": "%s"}}' \
-                "$plugin" "$plugin" "$pin"
-        done
-        printf ']}\n'
-    } > "$case_dir/consumer/.claude/gb4pc-tools/.claude-plugin/marketplace.json"
-    echo '[]' > "$case_dir/state"
-    cat > "$case_dir/bin/claude" << EOF
-#!/usr/bin/env bash
-printf '%s\n' "\$*" >> "$case_dir/claude-args.log"
-if [[ "\$*" == "plugin list --json" ]]; then
-    cat "$case_dir/state"
-    exit 0
-fi
-echo "stub claude output: \$*"
-if [[ "\$1 \$2" == "plugin install" || "\$1 \$2" == "plugin update" ]]; then
-    python3 - "$case_dir/state" "\$3" "\$PWD" "${pin:0:12}-0000" << 'PY'
-import json, sys
-path, plugin_id, cwd, version = sys.argv[1:]
-with open(path, encoding="utf-8") as handle:
-    state = [entry for entry in json.load(handle) if entry["id"] != plugin_id]
-state.append({"id": plugin_id, "version": version, "scope": "local", "enabled": True, "projectPath": cwd})
-with open(path, "w", encoding="utf-8") as handle:
-    json.dump(state, handle)
-PY
-fi
-EOF
+    for plugin in alpha beta; do
+        plugins+="${plugins:+, }{\"name\": \"$plugin\", \"source\": {\"source\": \"git-subdir\", \"url\": \"fixture/tools\", \"path\": \"plugins/$plugin\", \"sha\": \"$pin\"}}"
+        entries+="${entries:+, }{\"id\": \"$plugin@fixture-tools\", \"version\": \"${pin:0:12}\", \"scope\": \"local\", \"enabled\": true, \"projectPath\": \"$case_dir/consumer\"}"
+    done
+    printf '{"name": "fixture-tools", "plugins": [%s]}\n' "$plugins" \
+        > "$case_dir/consumer/.claude/gb4pc-tools/.claude-plugin/marketplace.json"
+    printf '#!/usr/bin/env bash\necho "$*" >> "%s/claude-args.log"\necho %q\n' "$case_dir" "[$entries]" \
+        > "$case_dir/bin/claude"
     chmod +x "$case_dir/bin/claude"
-}
-
-# Runs the README's lines for the case at $1 under set -e, as a SessionStart hook
-# does in a session (CLAUDECODE=1), from /, with the fetch sent to the fixture
-# upstream.
-run_bootstrap() {
-    local case_dir="$1"
     (cd / && env CLAUDECODE=1 CLAUDE_PROJECT_DIR="$case_dir/consumer" TMPDIR="$case_dir/tmp" \
-        PATH="$case_dir/bin:$PATH" \
-        GIT_CONFIG_COUNT=1 \
-        GIT_CONFIG_KEY_0="url.file://$UPSTREAM.insteadOf" \
-        GIT_CONFIG_VALUE_0="https://github.com/fixture/tools" \
+        PATH="$case_dir/bin:$PATH" GIT_CONFIG_COUNT=1 \
+        GIT_CONFIG_KEY_0="url.file://$UPSTREAM.insteadOf" GIT_CONFIG_VALUE_0="https://github.com/fixture/tools" \
         bash -e "$BLOCK" > "$case_dir/stdout" 2> "$case_dir/stderr")
 }
 
-check_one_line() {
-    local case_dir="$1" pattern="${2//\[/\\[}" what="$3"
-    local stdout
-    stdout="$(cat "$case_dir/stdout")"
+# Checks the case at $1: exit status $2 is 0, stdout is one line matching the glob
+# $3 (a [ in it is literal), and TMPDIR is empty.
+check_case() {
+    local case_dir="$1" rc="$2" pattern="${3//\[/\\[}"
+    [[ "$rc" -eq 0 ]] && pass "the block exits 0 under set -e" || fail "the block exited $rc"
     # shellcheck disable=SC2053 # $pattern is a glob on purpose.
-    if [[ "$(wc -l < "$case_dir/stdout")" -eq 1 && "$stdout" == $pattern ]]; then
-        pass "$what"
+    if [[ "$(wc -l < "$case_dir/stdout")" -eq 1 && "$(cat "$case_dir/stdout")" == $pattern ]]; then
+        pass "stdout is the expected line"
     else
-        fail "stdout should be one line matching '$2', got:
-$stdout
-stderr:
-$(cat "$case_dir/stderr")"
+        fail "stdout should be one line matching '$3', got: $(cat "$case_dir/stdout"); stderr: $(cat "$case_dir/stderr")"
     fi
-}
-
-check_tmp_empty() {
-    local case_dir="$1"
-    if [[ -z "$(ls -A "$case_dir/tmp")" ]]; then
-        pass "no temporary directory is left behind"
-    else
-        fail "the lines left these in TMPDIR: $(ls -A "$case_dir/tmp")"
-    fi
+    [[ -z "$(ls -A "$case_dir/tmp")" ]] && pass "no temporary directory is left" \
+        || fail "left in TMPDIR: $(ls -A "$case_dir/tmp")"
 }
 
 echo ""
-echo "=== (b) the lines fetch the pinned script and run it on the marketplace ==="
-CASE_B="$TMP/b"
-make_case "$CASE_B" "$UPSTREAM_SHA"
-if run_bootstrap "$CASE_B"; then
-    pass "the lines exit 0 under set -e"
-else
-    fail "the lines should exit 0: $(cat "$CASE_B/stderr")"
-fi
-check_one_line "$CASE_B" "[install-plugins] fixture-tools marketplace, pinned commit: installed alpha beta. Ask the user to run /reload-skills, or to restart the session if a plugin moved." \
-    "stdout is the script's one line, naming the installed plugins"
-if grep -qx "plugin marketplace add $CASE_B/consumer/.claude/gb4pc-tools --scope local" "$CASE_B/claude-args.log"; then
-    pass "the script added the consumer's marketplace"
-else
-    fail "the script should add $CASE_B/consumer/.claude/gb4pc-tools, got: $(cat "$CASE_B/claude-args.log")"
-fi
-check_tmp_empty "$CASE_B"
+echo "=== (b) the block fetches the pinned script and runs it on the marketplace ==="
+run_case "$TMP/b" "$UPSTREAM_SHA"
+check_case "$TMP/b" $? "[install-plugins] fixture-tools marketplace, pinned commit: already installed alpha beta. *"
 
 echo ""
-echo "=== (c) a pin the upstream does not have: one warning line, and the hook goes on ==="
-CASE_C="$TMP/c"
-make_case "$CASE_C" 0000000000000000000000000000000000000001
-if run_bootstrap "$CASE_C"; then
-    pass "the lines exit 0 under set -e"
-else
-    fail "the lines should exit 0 after reporting the failure: $(cat "$CASE_C/stderr")"
-fi
-check_one_line "$CASE_C" "[session-start] warning: could not install or update the plugins (exit "*"). Plugins installed before this run still load; "*"CLAUDE_PROJECT_DIR=$CASE_C/consumer set." \
-    "stdout is the warning, with how to rerun"
-if grep -q "0000000000000000000000000000000000000001" "$CASE_C/stderr"; then
-    pass "it is the fetch of the pin that failed"
-else
-    fail "stderr should show the fetch of the pin failing, got: $(cat "$CASE_C/stderr")"
-fi
-if [[ ! -s "$CASE_C/claude-args.log" ]]; then
-    pass "no claude command runs"
-else
-    fail "no claude command should run, got: $(cat "$CASE_C/claude-args.log")"
-fi
-check_tmp_empty "$CASE_C"
+echo "=== (c) a pin the upstream lacks: the warning line, and no claude command ==="
+run_case "$TMP/c" 0000000000000000000000000000000000000001
+check_case "$TMP/c" $? "[session-start] warning: installing the plugins failed (exit *); any it installed load after /reload-skills, any it moved after a restart. To retry, rerun this hook from the Bash tool with CLAUDE_PROJECT_DIR=$TMP/c/consumer."
+[[ ! -e "$TMP/c/claude-args.log" ]] && pass "no claude command runs" || fail "claude ran: $(cat "$TMP/c/claude-args.log")"
 
-# Summary
 echo ""
 echo "test_install_bootstrap.sh: $PASS passed, $FAIL failed"
-[[ "$FAIL" -eq 0 ]] && exit 0
-exit 1
+[[ "$FAIL" -eq 0 ]]

@@ -167,46 +167,26 @@ The sessions that run the cycle need the GitHub MCP server, which the agents use
 
 ### Installing from a `SessionStart` hook
 
-A project's `SessionStart` hook installs the plugins with dot-and-tilde's `.claude/install-plugins.sh`, fetched at the commit the project's marketplace pins.
-The project keeps no copy of the script, so moving the pin moves the script with the plugins.
-The hook runs these lines, shown with gallery-button-for-pixel-camera's marketplace directory, `.claude/gb4pc-tools`:
+A project's `SessionStart` hook runs dot-and-tilde's `.claude/install-plugins.sh`, fetched at the commit the project's marketplace pins, so the project keeps no copy.
+With gallery-button-for-pixel-camera's marketplace, `.claude/gb4pc-tools`:
 
 ```bash
 marketplace_dir="$CLAUDE_PROJECT_DIR/.claude/gb4pc-tools"
 script=$(
-    tmp=$(mktemp -d) &&
-    trap 'rm -rf "$tmp"' EXIT &&
-    pin=$(python3 -c '
-import json, sys
-[(url, sha)] = {(p["source"]["url"], p["source"]["sha"]) for p in json.load(open(sys.argv[1]))["plugins"]}
-print("https://github.com/" + url, sha)
-' "$marketplace_dir/.claude-plugin/marketplace.json") &&
-    read -r url sha <<< "$pin" &&
-    git init -q --bare "$tmp/pin.git" &&
-    timeout 120 git --git-dir "$tmp/pin.git" fetch -q --depth 1 "$url" "$sha" &&
-    git --git-dir "$tmp/pin.git" show FETCH_HEAD:.claude/install-plugins.sh
+    tmp=$(mktemp -d) && trap 'rm -rf "$tmp"' EXIT &&
+    read -r url sha < <(python3 -c 'import json, sys; s = json.load(open(sys.argv[1]))["plugins"][0]["source"]; print(s["url"], s["sha"])' "$marketplace_dir/.claude-plugin/marketplace.json") &&
+    git init -q --bare "$tmp" &&
+    timeout 120 git --git-dir "$tmp" fetch -q --depth 1 "https://github.com/$url" "$sha" &&
+    git --git-dir "$tmp" show FETCH_HEAD:.claude/install-plugins.sh
 ) &&
 bash -c "$script" install-plugins.sh "$marketplace_dir" ||
-echo "[session-start] warning: could not install or update the plugins (exit $?). Plugins installed before this run still load; any it installed or moved load only after /reload-skills or a restart. To retry, run this hook again from the Bash tool with CLAUDE_PROJECT_DIR=$CLAUDE_PROJECT_DIR set."
+echo "[session-start] warning: installing the plugins failed (exit $?); any it installed load after /reload-skills, any it moved after a restart. To retry, rerun this hook from the Bash tool with CLAUDE_PROJECT_DIR=$CLAUDE_PROJECT_DIR."
 ```
 
-The Python step fails unless every entry names the same `url` and `sha`, and the script comes from that repository, so a project that pins a fork runs the fork's script.
-As for `check_config.py` above, the `url` is a GitHub `OWNER/REPO`.
-Pin a commit on `main` that has the fix for aunger/dot-and-tilde#49: an earlier commit's script ignores its argument and fails.
-
-The fetch goes into a temporary bare repository, so the project's own `.git` gains no objects and no shallow entry.
-The subshell's `EXIT` trap removes it whether the fetch succeeds or not, before the script runs, without replacing a trap of the hook's own.
-`timeout` bounds the fetch at 120 seconds; it is GNU coreutils, which the Linux image of a cloud session has, while macOS has it only once coreutils is installed.
-
-The hook runs on every `SessionStart`, including resume, `/clear` and compaction, so each makes a network fetch from github.com.
-When the fetch fails, nothing changes and the plugins installed before still load.
-When the script fails partway, a plugin it had already installed loads only after `/reload-skills`, and one it had moved to the new pin only after a restart.
-Either way the hook's last line says so and how to rerun it.
-The `||` reports a failure without ending a hook that runs under `set -e`.
-
-The script takes the marketplace directory and installs the plugins at local scope for the git checkout that holds it, or moves them to a new pin; while `.claude/settings.local.json` turns one off, it changes nothing and says how to turn it back on.
-Its stdout is one line, which the hook passes into the session's context, saying whether to ask the user for `/reload-skills` or a restart; the `claude` and `git` commands write to stderr.
-The comment at the top of the script gives the rest.
+The lines fetch with git, not from raw.githubusercontent.com, because a cloud environment may allow only github.com, which the plugins' own `git-subdir` installs need anyway.
+Every `SessionStart`, including resume, `/clear` and compaction, fetches again; when that fails, the hook prints the warning and goes on.
+Pin a commit on `main` that has the fix for aunger/dot-and-tilde#49; an earlier commit's script ignores its argument.
+See the comment at the top of the script for what it does and prints.
 
 ## Validating
 
