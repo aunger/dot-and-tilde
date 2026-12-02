@@ -57,6 +57,7 @@ The file is not under `${CLAUDE_PLUGIN_DATA}` because the Orchestrator guard is 
 Nothing else writes the file, and `scripts/hooks/protect_state.py` refuses any Bash, Monitor, Write or Edit call, in any session or agent, whose command or path names it.
 That check reads text, so it stops the obvious route rather than every route; in Orchestrator mode the guard's command allowlist covers the rest.
 Setting the environment variable `ORCHESTRATE_HOOKS_DISENGAGED` to anything but empty, `0` or `false` in Claude Code's own environment disengages the hooks for every session that has it.
+While it is set, every `/orch-hooks` line reports that the variable governs; a `disengage` or `engage` is still recorded and applies once Claude Code runs without it.
 
 Each agent returns one fixed signal (the Reviewer's `LGTM` / `Changes requested` / `Cannot work`, the Verifier's three) or a plain location report, and the Orchestrator routes on that alone.
 

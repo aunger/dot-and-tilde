@@ -40,7 +40,9 @@ A second switch needs no skill: the environment variable
 ORCHESTRATE_HOOKS_DISENGAGED, set to anything but an empty string, "0" or
 "false", disengages the hooks for every session whose Claude Code process
 has it. A command the model runs cannot set it for the hooks, which inherit
-Claude Code's environment, not the shell's.
+Claude Code's environment, not the shell's. While it is set, /orch-hooks
+still records a disengage or engage, but every line it reports leads with
+the variable, which governs until Claude Code runs without it.
 
 Standard library only. The hooks import hooks_disengaged() from here.
 """
@@ -110,24 +112,38 @@ def hooks_disengaged(session_id, state_file=None, environ=None):
     return session_id in listed_sessions(state_file)
 
 
-def disengage(session_id, state_file=None):
+def disengage(session_id, state_file=None, environ=None):
     sessions = listed_sessions(state_file)
     if session_id not in sessions:
         sessions.append(session_id)
         write_sessions(sessions, state_file)
-    return _session_line("disengaged", session_id)
+    return _change_line("disengaged", session_id, environ)
 
 
-def engage(session_id, state_file=None):
+def engage(session_id, state_file=None, environ=None):
     sessions = listed_sessions(state_file)
     if session_id in sessions:
         sessions.remove(session_id)
         write_sessions(sessions, state_file)
-    return _session_line("engaged", session_id)
+    return _change_line("engaged", session_id, environ)
 
 
 def _session_line(state, session_id):
     return "orchestrate hooks %s for session %s %s" % (state, session_id, LASTS)
+
+
+def _change_line(state, session_id, environ):
+    """Report a disengage or engage, saying so when the variable overrides it.
+
+    The change is recorded either way, so it takes effect once Claude Code
+    runs without the variable, but the line leads with what governs now.
+    """
+    if not env_disengaged(environ):
+        return _session_line(state, session_id)
+    return (
+        "%s. /orch-hooks recorded session %s as %s, which applies once the variable"
+        " is unset and lasts %s" % (ENV_LINE, session_id, state, LASTS)
+    )
 
 
 ENV_LINE = (
@@ -176,9 +192,9 @@ def expansion_output(payload, state_file=None, environ=None):
         }
     command = words[0] if words else None
     if command == "disengage":
-        line = disengage(session_id, state_file)
+        line = disengage(session_id, state_file, environ)
     elif command == "engage":
-        line = engage(session_id, state_file)
+        line = engage(session_id, state_file, environ)
     else:
         line = status(session_id, state_file, environ)
     if command is None:
