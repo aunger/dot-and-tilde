@@ -130,12 +130,15 @@ def _session_line(state, session_id):
     return "orchestrate hooks %s for session %s %s" % (state, session_id, LASTS)
 
 
+ENV_LINE = (
+    "orchestrate hooks disengaged for every session by %s while Claude Code's"
+    " environment sets it; /orch-hooks and /orchestrate do not change it" % ENV_VAR
+)
+
+
 def status(session_id, state_file=None, environ=None):
     if env_disengaged(environ):
-        return (
-            "orchestrate hooks disengaged for every session by %s while Claude Code's"
-            " environment sets it; /orch-hooks and /orchestrate do not change it" % ENV_VAR
-        )
+        return ENV_LINE
     if not session_id:
         return (
             "orchestrate hooks engaged unless a session is listed in %s; a listed session"
