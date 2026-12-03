@@ -20,8 +20,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install Claude Code
-        # Pinned to the version the plugin layout was tested with.
-        run: npm install -g @anthropic-ai/claude-code@2.1.318
+        # npm ci installs the version .github/claude-code pins, checked against
+        # its lock; Dependabot's npm entry proposes its bumps.
+        working-directory: .github/claude-code
+        run: |
+          npm ci
+          echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
       - name: Validate the marketplace and each plugin
         run: |
           set -e

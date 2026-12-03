@@ -37,3 +37,15 @@ updates:
         exclude-patterns:
           - "aunger/vcs-automation"
           - "aunger/vcs-automation/*"
+
+  # The Claude Code CLI test.yml installs for `claude plugin validate`, pinned
+  # exactly in .github/claude-code/package.json and installed with `npm ci` from
+  # the lock beside it. The directory holds nothing else, so this entry proposes
+  # only Claude Code; its platform packages move in the same pull request.
+  - package-ecosystem: "npm"
+    directory: "/.github/claude-code"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "13:00"
+      timezone: "UTC"
