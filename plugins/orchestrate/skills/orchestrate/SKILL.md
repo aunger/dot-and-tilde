@@ -38,8 +38,13 @@ Run commands from the project root.
 3. If no issue was given, ask for one and stop.
    A launch may name its work items in words, such as ``/orchestrate the issue(s) labeled `orchestrate`.``, and you interpret it.
    To resolve a label to numbers, run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/list_labeled.py {owner} {repo} {label}`.
-   It prints one line per open issue or PR carrying the label: its number, `issue` or `pr`, title, labels, and the numbers of the PRs that close it (for an issue) or the issues it closes (for a PR).
-   A labeled PR is a work item too: its form carries `PR: #{N}` and the issue it closes, or `Issue: None` when it closes none; do not dispatch a second Programmer for an issue whose PR is already a work item.
+   It prints one line per open issue or PR carrying the label: its number, `issue` or `pr`, title and labels; for a PR, its head branch and the numbers of the issues it closes; for an issue, the PRs that close it, each `merged`, `closed`, `open on {branch}` or `open from a fork`.
+   Its docstring gives the exact format, and the characters a label cannot contain when looked up through the guard.
+   Turn each line into a work item:
+   - An issue with no open linked PR: dispatch it as any issue, with `PR: None` and a branch you create (see "Branches"). A merged or closed linked PR is history, not this round's PR.
+   - An issue with one open linked PR, or a labeled PR: the work item is that PR. Its form carries `PR: #{N}`, the PR's head branch as `Branch`, and as `Issue` the issue it closes (the lowest number when it closes several), or `None` when it closes none.
+     Dispatch each PR once, even when both it and its issue carry the label.
+   - An issue with several open linked PRs, or a PR from a fork, which a Programmer cannot push to: do not dispatch it; tell the user which one and why.
 
 ## Communication discipline
 
@@ -153,6 +158,7 @@ Then go to "Assigning a Programmer".
 - **One branch per issue, no exceptions.** Name it `fix/issue-N-short-description` for a bug fix or `feature/issue-N-short-description` for a feature.
   Never direct two Programmers for unrelated issues to the same branch.
 - If the branch already exists because this is a resumption of earlier work, reuse the one this issue was given rather than creating a second.
+- A work item that is an existing PR uses that PR's head branch, as `list_labeled.py` prints it, whatever its name.
 - A session-designated "development branch" is context or a naming hint, not the branch each Programmer must commit to.
 - If the user asked for several issues, dispatch their Programmers in parallel, each with its own branch; verify the branch names differ before sending.
   Each issue gets its own independent Author and Reviewer.

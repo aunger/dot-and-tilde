@@ -20,7 +20,7 @@ That split is what lets the plugin move to other projects, or out of this one, w
 | `scripts/ci_monitor/`          | The CI Monitor, with its README and tests.                                                                                                                                                       |
 | `scripts/dispatch_cost.py`     | Reports a cycle's token spend from the session transcripts, while they exist.                                                                                                                    |
 | `scripts/check_config.py`      | Validates a project configuration file; it runs as a single file, so a project's CI can fetch it alone (see "Project configuration").                                                            |
-| `scripts/list_labeled.py`      | Lists the open issues and PRs carrying a label, with their linked items' numbers, so the Orchestrator can resolve a launch that names a label.                                                   |
+| `scripts/list_labeled.py`      | Lists the open issues and PRs carrying a label, with linked items, their states and PR head branches, so the Orchestrator can resolve a launch that names a label.                               |
 
 Every script is standard-library Python or plain bash, with its tests in a `test_*` file beside it.
 
