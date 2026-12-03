@@ -40,7 +40,7 @@ jobs:
 
       - name: Write report
         id: report
-        uses: aunger/vcs-automation/branch-cleanup-report@2f12f1a9c1f064e1a69c4b098776041946092712 # v1.3.0
+        uses: aunger/vcs-automation/branch-cleanup-report@5dfcd55a34be17299c7fcadedd207191eb98132c # v1.4.0
         with:
           mode: report
 
@@ -57,7 +57,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Delete branches named in the approval
-        uses: aunger/vcs-automation/branch-cleanup-report@2f12f1a9c1f064e1a69c4b098776041946092712 # v1.3.0
+        uses: aunger/vcs-automation/branch-cleanup-report@5dfcd55a34be17299c7fcadedd207191eb98132c # v1.4.0
         with:
           mode: delete
           environment: branch-deletion
