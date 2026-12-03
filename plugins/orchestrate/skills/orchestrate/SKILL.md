@@ -35,7 +35,7 @@ Run commands from the project root.
    The plugin's `README.md` (`${CLAUDE_PLUGIN_ROOT}/README.md`) documents every key.
 2. If the user gave extra information with the launch (anything beyond the issue numbers, a model, or a round cap), **do not launch the cycle or enter the Orchestrator role yet.**
    Inform the user that details must appear in the issue description or comments, and offer to append the issue description with the extra information before launching.
-3. If no issue number was given, ask for one and stop.
+3. If no issue was given, ask for one and stop.
 
 ## Communication discipline
 
