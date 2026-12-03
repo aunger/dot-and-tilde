@@ -7,9 +7,10 @@ such as "/orchestrate the issues labeled `orchestrate`", into numbers. Its guard
 GitHub MCP server, so without this script such a launch cannot be resolved.
 
 It prints only what the Orchestrator may already know about a work item: its
-number, whether it is an issue or a PR, its title, its labels, and the numbers
-of the items linked to it. It reads PR descriptions and issue timelines to find
-those links, but prints no text from them.
+number, whether it is an issue or a PR, its title, its labels, the numbers and
+open/closed states of the items linked to it, and a PR's head branch, which the
+dispatch form's `Branch` field needs. It reads PR descriptions and issue
+timelines to find those links, but prints no text from them.
 
 Usage
 -----
@@ -19,11 +20,18 @@ Usage
 One line per open item carrying <label>, issues and PRs alike, in number order,
 tab-separated:
 
-    #48<TAB>issue<TAB><title><TAB>labels: a, b<TAB>linked PRs: #53
-    #60<TAB>pr<TAB><title><TAB>labels: a<TAB>linked issues: #55, #56
+    #48<TAB>issue<TAB><title><TAB>labels: a, b<TAB>linked PRs: #46 closed, #53 open on fix/x
+    #60<TAB>pr<TAB><title><TAB>labels: a<TAB>branch: feature/y<TAB>linked issues: #55, #56
 
-A list with no entries reads `none`. When nothing carries the label, the
-script says so on stdout and still exits 0.
+A linked PR reads `merged`, `closed`, `open on <head branch>`, or `open from a
+fork` when its head branch is in another repository, where a Programmer cannot
+push; a labeled PR from a fork reads `branch: none (fork)`. A list with no
+entries reads `none`. When nothing carries the label, the script says so on
+stdout and still exits 0.
+
+The Orchestrator guard refuses a command line holding `$`, a backtick, `(`,
+`)`, `|`, `&`, `;`, `<` or `>`, so a label containing one of them cannot be
+looked up through it.
 
 What counts as linked
 ---------------------
@@ -123,9 +131,9 @@ def _listing(get, url):
 
 
 def linked_prs(get, owner, repo, number):
-    """Return the numbers of PRs in owner/repo whose description closes issue `number`."""
+    """Return (number, state) for each PR in owner/repo whose description closes issue `number`."""
     url = "%s/repos/%s/%s/issues/%d/timeline?per_page=100" % (API_ROOT, owner, repo, number)
-    numbers = set()
+    pulls = {}
     for event in _listing(get, url):
         if event.get("event") != "cross-referenced":
             continue
@@ -133,8 +141,29 @@ def linked_prs(get, owner, repo, number):
         if "pull_request" not in source or not _in_repository(source, owner, repo):
             continue
         if number in closed_issues(source.get("body"), owner, repo):
-            numbers.add(source["number"])
-    return sorted(numbers)
+            pulls[source["number"]] = source
+    return [(n, pr_state(get, owner, repo, pulls[n])) for n in sorted(pulls)]
+
+
+def head_branch(get, owner, repo, number):
+    """Return PR `number`'s head branch, or None when it lives in a fork."""
+    url = "%s/repos/%s/%s/pulls/%d" % (API_ROOT, owner, repo, number)
+    pull = next(iter(get(url)))
+    head = pull.get("head") or {}
+    head_repo = (head.get("repo") or {}).get("full_name") or ""
+    if head_repo.lower() != ("%s/%s" % (owner, repo)).lower():
+        return None
+    return head.get("ref")
+
+
+def pr_state(get, owner, repo, pull):
+    """Return how a linked PR reads: merged, closed, or open with its branch."""
+    if (pull.get("pull_request") or {}).get("merged_at"):
+        return "merged"
+    if pull.get("state") != "open":
+        return "closed"
+    branch = head_branch(get, owner, repo, pull["number"])
+    return "open on %s" % branch if branch else "open from a fork"
 
 
 def labeled_items(get, owner, repo, label):
@@ -144,36 +173,36 @@ def labeled_items(get, owner, repo, label):
     items = []
     for item in _listing(get, url):
         is_pr = "pull_request" in item
+        entry = {
+            "number": item["number"],
+            "kind": "pr" if is_pr else "issue",
+            "title": item.get("title") or "",
+            "labels": [label_entry["name"] for label_entry in item.get("labels") or []],
+        }
         if is_pr:
-            linked = closed_issues(item.get("body"), owner, repo)
+            entry["branch"] = head_branch(get, owner, repo, item["number"])
+            entry["linked"] = ["#%d" % n for n in closed_issues(item.get("body"), owner, repo)]
         else:
-            linked = linked_prs(get, owner, repo, item["number"])
-        items.append(
-            {
-                "number": item["number"],
-                "kind": "pr" if is_pr else "issue",
-                "title": item.get("title") or "",
-                "labels": [entry["name"] for entry in item.get("labels") or []],
-                "linked": linked,
-            }
-        )
+            entry["linked"] = [
+                "#%d %s" % (n, state) for n, state in linked_prs(get, owner, repo, item["number"])
+            ]
+        items.append(entry)
     return sorted(items, key=lambda entry: entry["number"])
 
 
 def format_item(item):
     """Return the tab-separated output line for one item."""
-    labels = ", ".join(item["labels"]) or "none"
-    linked = ", ".join("#%d" % number for number in item["linked"]) or "none"
-    linked_kind = "linked issues" if item["kind"] == "pr" else "linked PRs"
-    title = " ".join(item["title"].split())
-    return "#%d\t%s\t%s\tlabels: %s\t%s: %s" % (
-        item["number"],
+    fields = [
+        "#%d" % item["number"],
         item["kind"],
-        title,
-        labels,
-        linked_kind,
-        linked,
-    )
+        " ".join(item["title"].split()),
+        "labels: " + (", ".join(item["labels"]) or "none"),
+    ]
+    if item["kind"] == "pr":
+        fields.append("branch: " + (item["branch"] or "none (fork)"))
+    linked_kind = "linked issues" if item["kind"] == "pr" else "linked PRs"
+    fields.append("%s: %s" % (linked_kind, ", ".join(item["linked"]) or "none"))
+    return "\t".join(fields)
 
 
 def main(argv, get=None):

@@ -7,9 +7,11 @@ URL, so the fixtures state the API shapes under test.
 
 import contextlib
 import io
+import json
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(__file__))
 
@@ -18,17 +20,26 @@ import list_labeled as ll
 REPO_URL = "https://api.github.com/repos/o/r"
 
 
-def issue(number, title="t", labels=("orchestrate",), body=None, pr=False, repo_url=REPO_URL):
+def issue(
+    number, title="t", labels=("orchestrate",), body=None, pr=False, repo_url=REPO_URL,
+    state="open", merged=False,
+):
     item = {
         "number": number,
         "title": title,
         "labels": [{"name": name} for name in labels],
         "body": body,
         "repository_url": repo_url,
+        "state": state,
     }
     if pr:
-        item["pull_request"] = {"url": "x"}
+        item["pull_request"] = {"url": "x", "merged_at": "2026-12-01T00:00:00Z" if merged else None}
     return item
+
+
+def pull(number, ref, head_repo="o/r"):
+    """The `pulls/{number}` page for a PR whose head is `ref` in `head_repo`."""
+    return {REPO_URL + "/pulls/%d" % number: [{"head": {"ref": ref, "repo": {"full_name": head_repo}}}]}
 
 
 def cross_reference(source):
@@ -36,7 +47,10 @@ def cross_reference(source):
 
 
 class FakeGitHub:
-    """Serve one page per URL prefix, and record every URL asked for."""
+    """Serve the pages listed for a URL, or for a prefix ending in `?` or `timeline`.
+
+    Every URL asked for is recorded.
+    """
 
     def __init__(self, pages):
         self.pages = pages
@@ -44,8 +58,8 @@ class FakeGitHub:
 
     def __call__(self, url):
         self.urls.append(url)
-        for prefix, pages in self.pages.items():
-            if url.startswith(prefix):
+        for key, pages in self.pages.items():
+            if url == key or (key.endswith(("?", "timeline")) and url.startswith(key)):
                 return iter(pages)
         raise AssertionError("unexpected request: " + url)
 
@@ -96,6 +110,9 @@ class MainTest(unittest.TestCase):
                         {"event": "labeled"},
                         cross_reference(issue(53, body="Fixes #48", pr=True)),
                         cross_reference(issue(46, body="See #48", pr=True)),
+                        cross_reference(issue(40, body="Fixes #48", pr=True, state="closed", merged=True)),
+                        cross_reference(issue(41, body="Fixes #48", pr=True, state="closed")),
+                        cross_reference(issue(62, body="Fixes #48", pr=True)),
                         cross_reference(issue(54, body="Fixes #48")),
                         cross_reference(
                             issue(9, body="Fixes o/r#48", pr=True, repo_url="https://api.github.com/repos/o/x")
@@ -103,6 +120,10 @@ class MainTest(unittest.TestCase):
                     ],
                     [cross_reference(issue(61, body="resolves #48", pr=True))],
                 ],
+                **pull(60, "feature/issue-48-a"),
+                **pull(53, "fix/issue-48-b"),
+                **pull(61, "fix/issue-48-c"),
+                **pull(62, "main", head_repo="someone/r"),
             }
         )
         code, out, err = run(["o", "r", "orchestrate"], get)
@@ -110,8 +131,10 @@ class MainTest(unittest.TestCase):
         self.assertEqual(
             out.splitlines(),
             [
-                "#48\tissue\tAn issue\tlabels: orchestrate\tlinked PRs: #53, #61",
-                "#60\tpr\tA PR\tlabels: orchestrate, bug\tlinked issues: #12, #48",
+                "#48\tissue\tAn issue\tlabels: orchestrate\tlinked PRs: #40 merged, #41 closed, "
+                "#53 open on fix/issue-48-b, #61 open on fix/issue-48-c, #62 open from a fork",
+                "#60\tpr\tA PR\tlabels: orchestrate, bug\tbranch: feature/issue-48-a"
+                "\tlinked issues: #12, #48",
             ],
         )
         self.assertIn("labels=orchestrate", get.urls[0])
@@ -123,6 +146,7 @@ class MainTest(unittest.TestCase):
             {
                 REPO_URL + "/issues?": [[issue(60, body=secret + " closes #1", pr=True), issue(2, body=secret)]],
                 REPO_URL + "/issues/2/timeline": [[cross_reference(issue(3, body=secret, pr=True))]],
+                **pull(60, "b"),
             }
         )
         code, out, _ = run(["o", "r", "orchestrate"], get)
@@ -145,6 +169,13 @@ class MainTest(unittest.TestCase):
         )
         _, out, _ = run(["o", "r", "x"], get)
         self.assertEqual(out, "#1\tissue\ttwo parts here\tlabels: none\tlinked PRs: none\n")
+
+    def test_a_pr_from_a_fork_has_no_branch(self):
+        get = FakeGitHub(
+            {REPO_URL + "/issues?": [[issue(7, pr=True, labels=())]], **pull(7, "main", head_repo="x/r")}
+        )
+        _, out, _ = run(["o", "r", "x"], get)
+        self.assertEqual(out, "#7\tpr\tt\tlabels: none\tbranch: none (fork)\tlinked issues: none\n")
 
     def test_bad_arguments(self):
         for argv in ([], ["o", "r"], ["o", "r", ""], ["o/x", "r", "l"], ["o", "r", "l", "extra"]):
@@ -172,6 +203,30 @@ class MainTest(unittest.TestCase):
                 os.environ["GITHUB_TOKEN"] = saved
         self.assertEqual(code, 1)
         self.assertIn("GITHUB_TOKEN", err.getvalue())
+
+    def test_pagination_follows_the_next_link(self):
+        responses = {
+            "https://api.github.com/a": ([1], '<https://api.github.com/b>; rel="next", <x>; rel="last"'),
+            "https://api.github.com/b": ([2], '<https://api.github.com/a>; rel="prev"'),
+        }
+        seen = []
+
+        class Response(io.BytesIO):
+            def __init__(self, url):
+                body, link = responses[url]
+                super().__init__(json.dumps(body).encode())
+                self.headers = {"Link": link}
+
+        def urlopen(request, timeout):
+            seen.append((request.full_url, request.get_header("Authorization")))
+            return Response(request.full_url)
+
+        with mock.patch.object(ll.urllib.request, "urlopen", urlopen):
+            pages = list(ll.get_pages("https://api.github.com/a", "t"))
+        self.assertEqual(pages, [[1], [2]])
+        self.assertEqual(
+            seen, [("https://api.github.com/a", "Bearer t"), ("https://api.github.com/b", "Bearer t")]
+        )
 
     def test_pagination_stays_on_the_api(self):
         with self.assertRaises(ValueError):
