@@ -30,6 +30,13 @@ _BRANCH = (
     r"(?!.*\.\.)(?!.*\.lock$)(?=.{1,%d}$)[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*"
     % (BRANCH_MAX_LENGTH)
 )
+
+
+def branch_allowed(name):
+    """Return True when `name` fits the form's Branch field."""
+    return isinstance(name, str) and re.fullmatch(_BRANCH, name) is not None
+
+
 FORM_LINES = (
     ("Repository", r"[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+"),
     ("Issue", _NUMBER_OR_NONE),

@@ -23,10 +23,13 @@ tab-separated:
     #48<TAB>issue<TAB><title><TAB>labels: a, b<TAB>linked PRs: #46 closed, #53 open on fix/x
     #60<TAB>pr<TAB><title><TAB>labels: a<TAB>branch: feature/y<TAB>linked issues: #55, #56
 
-A linked PR reads `merged`, `closed`, `open on <head branch>`, or `open from a
+A linked PR reads `merged`, `closed`, `open on <head branch>`, `open from a
 fork` when its head branch is in another repository, where a Programmer cannot
-push; a labeled PR from a fork reads `branch: none (fork)`. A list with no
-entries reads `none`. When nothing carries the label, the script says so on
+push, or `open on a branch the dispatch form cannot carry` when the name fails
+the form's Branch pattern (scripts/hooks/dispatch_form.py: at most 64 of git's
+plainest ref characters), which the dispatch hook would refuse. A labeled PR
+reads `branch: none (fork)` or `branch: none (name the dispatch form cannot
+carry)` in those two cases. A list with no entries reads `none`. When nothing carries the label, the script says so on
 stdout and still exits 0.
 
 The Orchestrator guard refuses a command line holding `$`, a backtick, `(`,
@@ -65,6 +68,10 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "hooks"))
+
+from dispatch_form import branch_allowed  # noqa: E402
 
 API_ROOT = "https://api.github.com"
 REQUEST_TIMEOUT_SECONDS = 15
@@ -145,15 +152,25 @@ def linked_prs(get, owner, repo, number):
     return [(n, pr_state(get, owner, repo, pulls[n])) for n in sorted(pulls)]
 
 
+# Sentinels, not strings, so that no real branch name can be mistaken for one.
+FORK = object()
+UNCARRIABLE = object()
+
+
 def head_branch(get, owner, repo, number):
-    """Return PR `number`'s head branch, or None when it lives in a fork."""
+    """Return PR `number`'s head branch, FORK, or UNCARRIABLE.
+
+    FORK when the head lives in another repository; UNCARRIABLE when its name
+    fails the dispatch form's Branch pattern.
+    """
     url = "%s/repos/%s/%s/pulls/%d" % (API_ROOT, owner, repo, number)
     pull = next(iter(get(url)))
     head = pull.get("head") or {}
     head_repo = (head.get("repo") or {}).get("full_name") or ""
     if head_repo.lower() != ("%s/%s" % (owner, repo)).lower():
-        return None
-    return head.get("ref")
+        return FORK
+    ref = head.get("ref")
+    return ref if branch_allowed(ref) else UNCARRIABLE
 
 
 def pr_state(get, owner, repo, pull):
@@ -163,7 +180,11 @@ def pr_state(get, owner, repo, pull):
     if pull.get("state") != "open":
         return "closed"
     branch = head_branch(get, owner, repo, pull["number"])
-    return "open on %s" % branch if branch else "open from a fork"
+    if branch is FORK:
+        return "open from a fork"
+    if branch is UNCARRIABLE:
+        return "open on a branch the dispatch form cannot carry"
+    return "open on " + branch
 
 
 def labeled_items(get, owner, repo, label):
@@ -199,7 +220,10 @@ def format_item(item):
         "labels: " + (", ".join(item["labels"]) or "none"),
     ]
     if item["kind"] == "pr":
-        fields.append("branch: " + (item["branch"] or "none (fork)"))
+        branch = {FORK: "none (fork)", UNCARRIABLE: "none (name the dispatch form cannot carry)"}.get(
+            item["branch"], item["branch"]
+        )
+        fields.append("branch: " + branch)
     linked_kind = "linked issues" if item["kind"] == "pr" else "linked PRs"
     fields.append("%s: %s" % (linked_kind, ", ".join(item["linked"]) or "none"))
     return "\t".join(fields)

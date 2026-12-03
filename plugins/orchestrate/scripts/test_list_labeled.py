@@ -113,6 +113,7 @@ class MainTest(unittest.TestCase):
                         cross_reference(issue(40, body="Fixes #48", pr=True, state="closed", merged=True)),
                         cross_reference(issue(41, body="Fixes #48", pr=True, state="closed")),
                         cross_reference(issue(62, body="Fixes #48", pr=True)),
+                        cross_reference(issue(63, body="Fixes #48", pr=True)),
                         cross_reference(issue(54, body="Fixes #48")),
                         cross_reference(
                             issue(9, body="Fixes o/r#48", pr=True, repo_url="https://api.github.com/repos/o/x")
@@ -124,6 +125,7 @@ class MainTest(unittest.TestCase):
                 **pull(53, "fix/issue-48-b"),
                 **pull(61, "fix/issue-48-c"),
                 **pull(62, "main", head_repo="someone/r"),
+                **pull(63, "dependabot/npm_and_yarn/@types/node-20.11.0"),
             }
         )
         code, out, err = run(["o", "r", "orchestrate"], get)
@@ -132,7 +134,8 @@ class MainTest(unittest.TestCase):
             out.splitlines(),
             [
                 "#48\tissue\tAn issue\tlabels: orchestrate\tlinked PRs: #40 merged, #41 closed, "
-                "#53 open on fix/issue-48-b, #61 open on fix/issue-48-c, #62 open from a fork",
+                "#53 open on fix/issue-48-b, #61 open on fix/issue-48-c, #62 open from a fork, "
+                "#63 open on a branch the dispatch form cannot carry",
                 "#60\tpr\tA PR\tlabels: orchestrate, bug\tbranch: feature/issue-48-a"
                 "\tlinked issues: #12, #48",
             ],
@@ -176,6 +179,23 @@ class MainTest(unittest.TestCase):
         )
         _, out, _ = run(["o", "r", "x"], get)
         self.assertEqual(out, "#7\tpr\tt\tlabels: none\tbranch: none (fork)\tlinked issues: none\n")
+
+    def test_a_pr_branch_the_form_cannot_carry_is_not_printed(self):
+        for ref in ("a" * 65, "deps/@types/node", "feature/caf\u00e9", "x..y"):
+            get = FakeGitHub({REPO_URL + "/issues?": [[issue(7, pr=True, labels=())]], **pull(7, ref)})
+            _, out, _ = run(["o", "r", "x"], get)
+            self.assertEqual(
+                out,
+                "#7\tpr\tt\tlabels: none\tbranch: none (name the dispatch form cannot carry)"
+                "\tlinked issues: none\n",
+                ref,
+            )
+
+    def test_branches_named_like_the_sentinels_are_printed(self):
+        for ref in ("fork", "uncarriable", "a" * 64):
+            get = FakeGitHub({REPO_URL + "/issues?": [[issue(7, pr=True, labels=())]], **pull(7, ref)})
+            _, out, _ = run(["o", "r", "x"], get)
+            self.assertIn("\tbranch: %s\t" % ref, out)
 
     def test_bad_arguments(self):
         for argv in ([], ["o", "r"], ["o", "r", ""], ["o/x", "r", "l"], ["o", "r", "l", "extra"]):
