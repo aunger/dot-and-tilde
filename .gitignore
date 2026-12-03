@@ -1,3 +1,30 @@
+# OS
+.DS_Store
+
+# Editors and IDEs
+.idea/
+*.iml
+
+# Python
 __pycache__/
-# orchestrate's per-session hook state, written under the plugin root.
+
+# Node
+node_modules/
+
+# Gradle, Android, and Kotlin
+.gradle/
+.kotlin/
+.externalNativeBuild/
+.cxx/
+build/
+local.properties
+/captures/
+
+# Android packages (for example, the Pixel Camera APK fetched for e2e tests)
+*.apk
+*.apkm
+
+# Claude Code and orchestrate (per-user settings, worktrees, and per-session hook state)
+.claude/settings.local.json
+.claude/worktrees/
 .state/
