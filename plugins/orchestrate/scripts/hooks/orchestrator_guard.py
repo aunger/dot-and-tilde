@@ -24,9 +24,9 @@ non-negotiable rules from that skill:
 - Bash and Monitor run only the commands the skill tells the Orchestrator to
   run (see BASH_ALLOWED_FORMS): `date`, `sleep`, a few read-only or
   branch-creating `git` subcommands, and this plugin's own label, Monitor,
-  config-check and cost scripts. A command carrying any shell operator,
-  redirection or expansion is refused outright, so an allowed command cannot
-  smuggle another one.
+  config-check, cost and label-lookup scripts. A command carrying any shell
+  operator, redirection or expansion is refused outright, so an allowed
+  command cannot smuggle another one.
 - SendMessage must carry exactly the dispatch form of
   reference/dispatch-form.md, because resuming a sub-agent is the only
   message the Orchestrator sends an agent.
@@ -63,6 +63,7 @@ PLUGIN_SCRIPTS = frozenset(
         "scripts/ci_monitor/ci_monitor.py",
         "scripts/check_config.py",
         "scripts/dispatch_cost.py",
+        "scripts/list_labeled.py",
     }
 )
 # Commands the Orchestrator runs by bare name from a plugin this one depends on.
@@ -87,6 +88,7 @@ BASH_ALLOWED_FORMS = (
     "python3 <plugin root>/scripts/ci_monitor/ci_monitor.py ...",
     "python3 <plugin root>/scripts/check_config.py ...",
     "python3 <plugin root>/scripts/dispatch_cost.py ...",
+    "python3 <plugin root>/scripts/list_labeled.py OWNER REPO LABEL",
 )
 
 MODE_NOTE = (
