@@ -348,7 +348,27 @@ class TestHookState(unittest.TestCase):
             + LASTS,
         )
 
-    def expansion(self, command_args, command_name="orchestrate:orch-hooks", session_id="s1"):
+    def test_engage_and_disengage_under_the_variable_say_it_governs(self):
+        environ = {hook_state.ENV_VAR: "1"}
+        env_line = (
+            "orch-hooks result: orchestrate hooks disengaged for every session by"
+            " ORCHESTRATE_HOOKS_DISENGAGED while Claude Code's environment sets it;"
+            " /orch-hooks and /orchestrate do not change it."
+        )
+        cases = (("disengage", "disengaged", ["s1"]), ("engage", "engaged", []))
+        for command, state, listed in cases:
+            self.assertEqual(
+                self.context_of(self.expansion(command, environ=environ)),
+                env_line + " /orch-hooks recorded session s1 as %s, which applies once the"
+                " variable is unset and lasts" % state + LASTS,
+                command,
+            )
+            self.assertEqual(hook_state.listed_sessions(self.state), listed, command)
+            self.assertTrue(hook_state.hooks_disengaged("s1", self.state, environ), command)
+
+    def expansion(
+        self, command_args, command_name="orchestrate:orch-hooks", session_id="s1", environ=None
+    ):
         payload = {
             "hook_event_name": "UserPromptExpansion",
             "expansion_type": "slash_command",
@@ -357,7 +377,7 @@ class TestHookState(unittest.TestCase):
             "command_source": "plugin",
             "session_id": session_id,
         }
-        return hook_state.expansion_output(payload, self.state, environ={})
+        return hook_state.expansion_output(payload, self.state, environ=environ or {})
 
     def context_of(self, output):
         return output["hookSpecificOutput"]["additionalContext"]
