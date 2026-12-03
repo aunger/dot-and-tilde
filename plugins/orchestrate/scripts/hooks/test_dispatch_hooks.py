@@ -558,6 +558,8 @@ class TestOrchestratorGuardCoverage(unittest.TestCase):
             + "/scripts/ci_monitor/ci_monitor.py --pr 7 --repo o/r --config /p/.claude/orchestrate.json",
             "python3 " + self.ROOT + "/scripts/check_config.py /p/.claude/orchestrate.json",
             "python3 " + self.ROOT + "/scripts/dispatch_cost.py --json",
+            "python3 " + self.ROOT + "/scripts/list_labeled.py o r orchestrate",
+            "python3 " + self.ROOT + '/scripts/list_labeled.py o r "changes requested"',
         ):
             self.assertTrue(orchestrator_guard.command_allowed(command), command)
             self.assertEqual(self.decide("Bash", command=command), (0, ""), command)
@@ -591,6 +593,7 @@ class TestOrchestratorGuardCoverage(unittest.TestCase):
             "./update_gh_labels.sh o r 7 --add verified",
             "update_gh_labels.sh o r 7; cat Foo.kt",
             "python3 " + self.ROOT + "/scripts/../../../../app/x.py",
+            "python3 " + self.ROOT + "/scripts/list_labeled.py o r orchestrate | cat",
             "python3 /elsewhere/scripts/ci_monitor/ci_monitor.py --pr 7",
             "python3",
             "'unterminated",

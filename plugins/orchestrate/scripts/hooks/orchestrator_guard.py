@@ -63,6 +63,7 @@ PLUGIN_SCRIPTS = frozenset(
         "scripts/ci_monitor/ci_monitor.py",
         "scripts/check_config.py",
         "scripts/dispatch_cost.py",
+        "scripts/list_labeled.py",
     }
 )
 # Commands the Orchestrator runs by bare name from a plugin this one depends on.
@@ -87,6 +88,7 @@ BASH_ALLOWED_FORMS = (
     "python3 <plugin root>/scripts/ci_monitor/ci_monitor.py ...",
     "python3 <plugin root>/scripts/check_config.py ...",
     "python3 <plugin root>/scripts/dispatch_cost.py ...",
+    "python3 <plugin root>/scripts/list_labeled.py OWNER REPO LABEL",
 )
 
 MODE_NOTE = (

@@ -35,7 +35,9 @@ Run commands from the project root.
    The plugin's `README.md` (`${CLAUDE_PLUGIN_ROOT}/README.md`) documents every key.
 2. If the user gave extra information with the launch (anything beyond the issue numbers, a model, or a round cap), **do not launch the cycle or enter the Orchestrator role yet.**
    Inform the user that details must appear in the issue description or comments, and offer to append the issue description with the extra information before launching.
-3. If no issue number was given, ask for one and stop.
+3. If no issue was given, ask for one and stop.
+   A launch may name its work items in words, such as ``/orchestrate the issue(s) labeled `orchestrate`.``, and you interpret it.
+   To resolve a label to numbers, run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/list_labeled.py {owner} {repo} {label}`.
 
 ## Communication discipline
 
@@ -60,7 +62,7 @@ Once `/orchestrate` has run, a guard checks the main session's tool calls for th
 
 - `Edit`, `Write` and `NotebookEdit` are refused.
 - `Read` is allowed only for a Markdown file, or a file under the project's `.claude/` or this plugin's directory, and never for a path under `.claude/worktrees/`, where the sub-agents' checkouts are; `Grep` likewise.
-- `Bash` and `Monitor` run only `date`, `sleep`, `git` `branch` (create or list), `fetch`, `status`, `rev-parse` and `ls-remote`, and this plugin's label, CI Monitor, config-check and cost scripts, one command per call with no shell operators, redirections or expansions.
+- `Bash` and `Monitor` run only `date`, `sleep`, `git` `branch` (create or list), `fetch`, `status`, `rev-parse` and `ls-remote`, and this plugin's label, CI Monitor, config-check, cost and label-lookup scripts, one command per call with no shell operators, redirections or expansions.
 - `SendMessage` must be the dispatch form, and so must an Agent call to one of this plugin's agents (that check applies in every session).
 
 The GitHub MCP tools are not checked: reading no diff, description, comment or check-run of the issue or PR is a rule you keep, not one a hook keeps for you.

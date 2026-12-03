@@ -30,10 +30,10 @@ Its one text field, the branch, takes only git's ref characters, at most 64 of t
 
 ## Rules
 
-- The Orchestrator fills the fields from facts it is permitted to know: the user's issue number, the branch it chose, the PR number an Author reported, the comment id a Planner reported.
+- The Orchestrator fills the fields from facts it is permitted to know: the issue number, the branch it chose, the PR number an Author or lookup reported, or the comment ID a Planner reported.
 - `Issue` is `None` only when the work item is a PR with no linked issue.
-- `PR` is `None` on the no-PR path (the Author declined to open one) and before the first Author round.
-- `Branch` is `None` for a Reviewer, Planner, or Verifier, which do not commit; it names the per-issue branch for a Programmer.
+- `PR` is `None` on the no-PR path (the Author declined to open one) and before the first Author round, unless the work item is an existing PR.
+- `Branch` is `None` for a Reviewer, Planner, or Verifier, which do not commit; for an Author it names the per-issue branch, or the head branch if the work item is an existing PR.
 - `Verification plan comment` is `None` except when routing a Verifier, or an Author round that follows a Verifier's `Verification revealed an error`.
 - A role statement is not part of the form: each agent's definition says what it is.
 - Resuming an agent sends the same form again.
