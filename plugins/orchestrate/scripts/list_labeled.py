@@ -6,7 +6,7 @@ such as "/orchestrate the issues labeled `orchestrate`", into numbers. Its guard
 (scripts/hooks/orchestrator_guard.py) refuses `gh`, and a session may have no
 GitHub MCP server, so without this script such a launch cannot be resolved.
 
-It prints only what the Orchestrator may already know about a work item: its
+It prints only what the Orchestrator may know about a work item: its
 number, whether it is an issue or a PR, its title, its labels, the numbers and
 open/closed states of the items linked to it, and a PR's head branch, which the
 dispatch form's `Branch` field needs. It reads PR descriptions and issue
@@ -29,8 +29,8 @@ push, or `open on a branch the dispatch form cannot carry` when the name fails
 the form's Branch pattern (scripts/hooks/dispatch_form.py: at most 64 of git's
 plainest ref characters), which the dispatch hook would refuse. A labeled PR
 reads `branch: none (fork)` or `branch: none (name the dispatch form cannot
-carry)` in those two cases. A list with no entries reads `none`. When nothing carries the label, the script says so on
-stdout and still exits 0.
+carry)` in those two cases. A list with no entries reads `none`. When nothing
+carries the label, the script says so on stdout and still exits 0.
 
 The Orchestrator guard refuses a command line holding `$`, a backtick, `(`,
 `)`, `|`, `&`, `;`, `<` or `>`, so a label containing one of them cannot be
