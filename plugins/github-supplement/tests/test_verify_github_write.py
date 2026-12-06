@@ -1187,6 +1187,48 @@ class TestPendingReviewComment(unittest.TestCase):
         self.assertNotIn("unrelated remark", message)
         self.assertIn('field "body": 1 changed region(s)', message)
 
+    def test_a_comment_on_another_line_of_the_path_is_not_compared(self):
+        # The comment just added is missing from the listing, which a lagging
+        # read answers without a 404, while a similar comment on another line
+        # of the same file is present.  Comparing the two would report a
+        # rewrite that never happened.
+        comments = [
+            {"id": 5, "path": "f.py", "line": 40, "body": "Nit: this name shadows the builtin `id`."}
+        ]
+        status, message = self.check_against(
+            comments, self.add("Nit: this name shadows the builtin.")
+        )
+        self.assertEqual(status, vgw.EXIT_FINDING)
+        self.assertIn("NOT verified", message)
+        self.assertNotIn("GitHub write altered", message)
+
+    def test_a_different_comment_on_the_same_anchor_is_not_compared(self):
+        # The same absence, where the other comment sits on the same line, or
+        # was read from another account's pending review: what is listed is
+        # a different comment, and is not reported as this one altered.
+        comments = [
+            {"id": 5, "path": "f.py", "line": 3, "body": "This loop never terminates when n is 0."}
+        ]
+        status, message = self.check_against(
+            comments, self.add("Nit: this name shadows the builtin.")
+        )
+        self.assertEqual(status, vgw.EXIT_FINDING)
+        self.assertIn("NOT verified", message)
+        self.assertIn("may not be listed yet", message)
+        self.assertNotIn("GitHub write altered", message)
+
+    def test_an_alteration_in_a_long_comment_is_still_compared(self):
+        # Two alterations far apart leave a long middle of prose between them
+        # to be matched, rather than a common prefix and suffix alone.
+        points = [f"Point {index}: ask @octocat whether this holds." for index in range(40)]
+        sent = " ".join(points)
+        for index in (0, len(points) - 1):
+            points[index] = points[index].replace("@", f"@{MIDDLE_DOT}")
+        comments = [{"id": 5, "path": "f.py", "line": 3, "body": " ".join(points)}]
+        status, message = self.check_against(comments, self.add(sent))
+        self.assertEqual(status, vgw.EXIT_FINDING)
+        self.assertIn("mention dotting", message)
+
     def test_a_pending_review_the_read_cannot_see_is_reported_as_unverified(self):
         listing = [{"id": 1, "state": "COMMENTED", "submitted_at": "2026-08-01T00:00:00Z"}]
         status, message = self.check_against([], self.add("looks off"), listing)
