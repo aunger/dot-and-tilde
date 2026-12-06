@@ -1218,21 +1218,39 @@ class TestPendingComments(unittest.TestCase):
         vgw.check(self.review(method="delete_pending"))
         self.assertEqual(vgw.pending_records(vgw.read_log("s"), "o/r#8"), [])
 
-    def test_opening_a_review_retires_earlier_records_without_comparing_them(self):
+    def test_opening_a_review_retires_earlier_records_and_says_so(self):
         # GitHub holds one pending review per user per pull request, so records
         # left when a create succeeds belong to a review that ended elsewhere.
+        # They were never compared, and may have been posted with it.
         for event in ({}, {"event": "COMMENT"}):
             vgw.check(self.add("sent"))
             with patch.object(vgw, "fetch_stored") as fetch:
-                self.assertEqual(vgw.check(self.review("create", **event)), (vgw.EXIT_CLEAN, ""))
+                status, message = vgw.check(self.review("create", **event))
             fetch.assert_not_called()
+            self.assertEqual(status, vgw.EXIT_FINDING)
+            self.assertIn("NOT verified: 1 inline comment(s)", message)
+            self.assertIn("retired by this create", message)
+            self.assertIn("f.py", message)
             self.assertEqual(vgw.pending_records(vgw.read_log("s"), "o/r#8"), [])
+
+    def test_opening_a_review_with_nothing_recorded_says_nothing(self):
+        self.assertEqual(vgw.check(self.review("create")), (vgw.EXIT_CLEAN, ""))
+
+    def test_a_create_sent_in_place_of_submit_pending_is_not_silent(self):
+        # GitHub refuses the second create, since a review is pending, and the
+        # hook cannot tell a refused create from an accepted one.  Whatever
+        # reaches it, the records it retires have to be reported.
+        vgw.check(self.review("create"))
+        vgw.check(self.add("sent"))
+        status, message = vgw.check(self.review("create", event="COMMENT"))
+        self.assertEqual(status, vgw.EXIT_FINDING)
+        self.assertIn("submit_pending", message)
 
     def test_a_review_ended_elsewhere_is_not_compared_with_the_next_one(self):
         vgw.check(self.add("stale"))
         # The review carrying "stale" is submitted in the web interface; the
         # next one is opened, written and submitted here.
-        vgw.check(self.review("create"))
+        self.assertEqual(vgw.check(self.review("create"))[0], vgw.EXIT_FINDING)
         vgw.check(self.add("fresh", path="g.py"))
         with self.stored_review([{"id": 1, "path": "g.py", "body": "fresh"}]):
             self.assertEqual(vgw.check(self.review()), (vgw.EXIT_CLEAN, ""))

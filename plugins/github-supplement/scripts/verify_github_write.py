@@ -37,6 +37,11 @@ payload on stdin and:
     write is real but unreachable (an unrecognized tool, a pending review body
     that is not fetchable yet, an API error, a missing token).
 
+The last one is the point of the whole exercise.  False assurance is the
+expensive failure here: every path where the check cannot run has to say so,
+because a checker that silently never runs converts absence of warnings into
+false assurance.
+
 An inline comment added to a pending review is the one write read back later
 than it is made.  GitHub stores nothing addressable for it until the review is
 submitted, so the text sent is recorded whole in the session log, and the
@@ -46,16 +51,12 @@ submits it (verify_pending_comments()).
 A comment whose review is submitted or deleted any other way, from another
 session or in GitHub's web interface, is never compared.  Its record lives on
 until this session's next review call on that pull request.  One that opens a
-review retires it unseen.  If instead this session submits a pending review it
-did not open, opened elsewhere after the first ended, the record is compared
-with that review, which does not carry it: it is reported as not verified, or,
-when that review holds an unrecorded comment on the same path, compared with
-that comment.
-
-The last one is the point of the whole exercise.  False assurance is the
-expensive failure here: every path where the check cannot run has to say so,
-because a checker that silently never runs converts absence of warnings into
-false assurance.
+review retires it and reports it as not compared, so the agent can read it
+back.  If instead this session submits a pending review it did not open,
+opened elsewhere after the first ended, the record is compared with that
+review, which does not carry it: it is reported as not verified, or, when that
+review holds an unrecorded comment on the same path, compared with that
+comment.
 
 Exit codes, which `post-tool-use-github-readback.sh` forwards:
 
@@ -992,11 +993,15 @@ def verify_pending_comments(
 
       - "submit_pending" submits the pending review they were added to, and
         compares them with the stored comments of the review just submitted.
-      - "delete_pending" discards that review, and them with it.
+      - "delete_pending" discards that review, and them with it.  Its
+        comments never became public, so there is nothing to report.
       - "create" opens a new review, pending or submitted at once.  GitHub
         holds one pending review per user per pull request, so a create that
         succeeded had none to add to: any records left belong to a review
         submitted or deleted elsewhere, and none of them is in this one.
+        They are reported as not compared, because they may have been posted
+        with that review, and because the hook cannot tell a create GitHub
+        refused, for a review still pending, from one it accepted.
 
     A record nothing ends would be compared with the next review submitted
     on the pull request, which does not carry it.  So the marker is written
@@ -1019,8 +1024,23 @@ def verify_pending_comments(
         {"tool": tool_name, "status": PENDING_CLEARED, "key": key},
         past_limit=True,
     )
-    if not records or method != "submit_pending":
+    if not records or method == "delete_pending":
         return EXIT_CLEAN, ""
+    repo = _repo(tool_input)
+    number = str(tool_input["pullNumber"])
+    if method == "create":
+        return EXIT_FINDING, report_uncompared(
+            session_id,
+            tool_name,
+            f"{key}:retired",
+            records,
+            f"sent to an earlier pending review on {repo}#{number} were retired by this create",
+            "A create that succeeds had no pending review to add to, so the one carrying "
+            "them was submitted or deleted outside this session: read back any of them that "
+            "were posted. If that review is still pending, this create was refused instead: "
+            "submit the review with submit_pending, and read its comments back yourself, "
+            "since their records are gone.",
+        )
     if not cleared:
         return report_unverified(
             session_id,
@@ -1032,8 +1052,6 @@ def verify_pending_comments(
             "be compared again with a later review",
         )
 
-    repo = _repo(tool_input)
-    number = str(tool_input["pullNumber"])
     try:
         review = _newest_submitted_review(fetch_stored(_reviews_url(repo, number)))
         review_id = _require(review.get("id"), "review id")
