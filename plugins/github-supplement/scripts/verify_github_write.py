@@ -361,12 +361,12 @@ def _newest_submitted_review(fetched: object) -> dict:
 
 
 def _locate_review_write(tool_input: dict, response: dict) -> Target:
-    """Locate a review body, which is fetchable only once the review is submitted.
+    """Locate a review body, which is verified on the call that submits the review.
 
     `pull_request_review_write` with method "create" and no `event` opens a
-    *pending* review, and GitHub stores nothing fetchable for it.  With an
-    `event`, the same method submits immediately.  Either way the body is
-    verified on the call that submits it, and not before.
+    *pending* review; with an `event`, the same method submits immediately.
+    A pending review's body is readable by its author, but this checker reads
+    a body back only on the call that submits it.
     """
     del response  # A submitted review's result carries no identifier at all.
     method = tool_input.get("method")
@@ -374,7 +374,7 @@ def _locate_review_write(tool_input: dict, response: dict) -> Target:
     if pending or method not in ("create", "submit_pending"):
         raise Unverifiable(
             f"a review written with method '{method}' and no submit event is pending, and "
-            "stores nothing fetchable until it is submitted"
+            "this checker reads a review body back only once it is submitted"
         )
     repo = _repo(tool_input)
     number = _require(tool_input.get("pullNumber"), "pull request number")
