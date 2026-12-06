@@ -12,9 +12,9 @@ State is per session, in a file the plugin owns:
     <plugin root>/.state/disengaged-sessions
 
 one line per disengaged session: a bare session id disengages both hooks,
-and a session id followed by a space and a hook name (HOOKS: "dispatch" for
-check_dispatch.py, "guard" for orchestrator_guard.py) disengages that hook
-alone. A hook whose payload carries a session listed for it exits 0 before
+and a session id followed by a space and a hook name from HOOKS ("dispatch"
+for check_dispatch.py, "guard" for orchestrator_guard.py) disengages that
+hook alone. A hook whose payload carries a session listed for it exits 0 before
 doing anything else. A file written before hooks could be named holds only
 bare ids, which still read as both. The writer keeps a session with both
 hooks off as a bare id, so a reader that predates the hook names still sees
@@ -37,17 +37,19 @@ Only a person changes the state. This script runs as the plugin's
 UserPromptExpansion hook (hooks/hooks.json), which Claude Code fires when a
 person types a command and never when the model invokes one: on
 /orch-hooks disengage, engage or status it applies the change to the session
-in its payload and hands the resulting line to the skill as context. A bare
-/orch-hooks reports status, followed by usage, and changes nothing. It has
-no command line that changes anything, and protect_state.py refuses any tool
-call that names the state file, so the model has no direct path to it either.
+in its payload and hands the resulting line to the skill as context.
+Disengage and engage take an optional hook name and change both hooks
+without one; status reports each hook. A bare /orch-hooks reports status,
+followed by usage, and changes nothing. It has no command line that changes
+anything, and protect_state.py refuses any tool call that names the state
+file, so the model has no direct path to it either.
 That last check reads the command text, so it is a guardrail, not a sandbox.
 
 A second switch needs no skill: the environment variable
 ORCHESTRATE_HOOKS_DISENGAGED, set to anything but an empty string, "0" or
-"false", disengages the hooks for every session whose Claude Code process
-has it. A command the model runs cannot set it for the hooks, which inherit
-Claude Code's environment, not the shell's. While it is set, /orch-hooks
+"false", disengages both hooks for every session whose Claude Code process
+has it; it names no hook. A command the model runs cannot set it for the
+hooks, which inherit Claude Code's environment, not the shell's. While it is set, /orch-hooks
 still records a disengage or engage, but every line it reports leads with
 the variable, which governs until Claude Code runs without it.
 
@@ -68,7 +70,10 @@ SKILL_NAME = "orch-hooks"
 COMMANDS = ("disengage", "engage", "status")
 # The hooks /orch-hooks can name, as the state file spells them.
 HOOKS = ("dispatch", "guard")
-USAGE = "Usage: /%s %s" % (SKILL_NAME, " | ".join(COMMANDS))
+USAGE = "Usage: /%s disengage [hook] | engage [hook] | status, where hook is %s" % (
+    SKILL_NAME,
+    " or ".join(HOOKS) + " (both when omitted)",
+)
 # Nothing but /orch-hooks writes the state, so a setting outlives a later
 # /orchestrate in the same session. Every line that reports it says so.
 LASTS = "until the session ends or /orch-hooks changes it, even across a later /orchestrate"
@@ -134,37 +139,50 @@ def hook_disengaged(hook, session_id, state_file=None, environ=None):
     return hook in read_state(state_file).get(session_id, ())
 
 
-def disengage(session_id, state_file=None, environ=None):
+def disengage(session_id, state_file=None, environ=None, hook=None):
+    """Disengage one hook for the session, or both when hook is None."""
     state = read_state(state_file)
-    if state.get(session_id) != set(HOOKS):
-        state[session_id] = set(HOOKS)
+    hooks = state.get(session_id, set()) | _named(hook)
+    if hooks != state.get(session_id):
+        state[session_id] = hooks
         write_state(state, state_file)
-    return _change_line("disengaged", session_id, environ)
+    return _change_line("disengaged", session_id, hook, environ)
 
 
-def engage(session_id, state_file=None, environ=None):
+def engage(session_id, state_file=None, environ=None, hook=None):
+    """Engage one hook for the session, or both when hook is None."""
     state = read_state(state_file)
     if session_id in state:
-        del state[session_id]
+        state[session_id] -= _named(hook)
+        if not state[session_id]:
+            del state[session_id]
         write_state(state, state_file)
-    return _change_line("engaged", session_id, environ)
+    return _change_line("engaged", session_id, hook, environ)
 
 
-def _session_line(state, session_id):
-    return "orchestrate hooks %s for session %s %s" % (state, session_id, LASTS)
+def _named(hook):
+    return set(HOOKS) if hook is None else {hook}
 
 
-def _change_line(state, session_id, environ):
+def _session_line(state, session_id, hook):
+    subject = "orchestrate hooks" if hook is None else "orchestrate %s hook" % hook
+    return "%s %s for session %s %s" % (subject, state, session_id, LASTS)
+
+
+def _change_line(state, session_id, hook, environ):
     """Report a disengage or engage, saying so when the variable overrides it.
 
     The change is recorded either way, so it takes effect once Claude Code
     runs without the variable, but the line leads with what governs now.
     """
     if not env_disengaged(environ):
-        return _session_line(state, session_id)
+        return _session_line(state, session_id, hook)
+    what = "session %s" % session_id
+    if hook is not None:
+        what = "the %s hook of %s" % (hook, what)
     return (
-        "%s. /orch-hooks recorded session %s as %s, which applies once the variable"
-        " is unset and lasts %s" % (ENV_LINE, session_id, state, LASTS)
+        "%s. /orch-hooks recorded %s as %s, which applies once the variable"
+        " is unset and lasts %s" % (ENV_LINE, what, state, LASTS)
     )
 
 
@@ -182,9 +200,9 @@ def status(session_id, state_file=None, environ=None):
             "orchestrate hooks engaged unless a session is listed in %s; a listed session"
             " stays disengaged %s" % (_state_file(state_file), LASTS)
         )
-    if read_state(state_file).get(session_id):
-        return _session_line("disengaged", session_id)
-    return _session_line("engaged", session_id)
+    off = read_state(state_file).get(session_id, set())
+    each = ", ".join("%s %s" % (hook, "disengaged" if hook in off else "engaged") for hook in HOOKS)
+    return "orchestrate hooks for session %s: %s, each %s" % (session_id, each, LASTS)
 
 
 def is_skill_command(command_name):
@@ -196,12 +214,19 @@ def is_skill_command(command_name):
     return isinstance(command_name, str) and command_name.split(":")[-1] == SKILL_NAME
 
 
+def _valid_args(words):
+    """Return True for no words, `status`, or `disengage` or `engage` with at most one hook."""
+    if len(words) <= 1:
+        return not words or words[0] in COMMANDS
+    return len(words) == 2 and words[0] in ("disengage", "engage") and words[1] in HOOKS
+
+
 def expansion_output(payload, state_file=None, environ=None):
     """Return the JSON object the UserPromptExpansion hook prints, or None to stay silent."""
     if not isinstance(payload, dict) or not is_skill_command(payload.get("command_name")):
         return None
     words = str(payload.get("command_args") or "").split()
-    if words and (len(words) != 1 or words[0] not in COMMANDS):
+    if not _valid_args(words):
         return {
             "decision": "block",
             "reason": "%s. A disengage or engage lasts %s." % (USAGE, LASTS),
@@ -213,10 +238,11 @@ def expansion_output(payload, state_file=None, environ=None):
             "reason": "The hook received no session id, so it changed nothing.",
         }
     command = words[0] if words else None
+    hook = words[1] if len(words) == 2 else None
     if command == "disengage":
-        line = disengage(session_id, state_file, environ)
+        line = disengage(session_id, state_file, environ, hook)
     elif command == "engage":
-        line = engage(session_id, state_file, environ)
+        line = engage(session_id, state_file, environ, hook)
     else:
         line = status(session_id, state_file, environ)
     if command is None:

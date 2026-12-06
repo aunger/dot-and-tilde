@@ -35,8 +35,9 @@ Not covered: the GitHub MCP tools. The rule that the Orchestrator reads only
 the titles, labels and states of the issue and the PR stays a rule there.
 
 A refusal exits 2 with the reason on stderr, which Claude Code puts in front
-of the model. /orch-hooks disengage switches the guard off for the session
-that runs it. A fault in this script exits 0 after a warning, so a broken hook
+of the model. /orch-hooks disengage, or /orch-hooks disengage guard to leave
+the dispatch-form check on, switches the guard off for the session that runs
+it. A fault in this script exits 0 after a warning, so a broken hook
 never blocks a session.
 
 Standard library only.

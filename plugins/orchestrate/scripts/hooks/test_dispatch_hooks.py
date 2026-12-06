@@ -28,6 +28,17 @@ import protect_state  # noqa: E402
 LASTS = " until the session ends or /orch-hooks changes it, even across a later /orchestrate"
 # Every hook /orch-hooks can name, as the state file spells them.
 BOTH = ("dispatch", "guard")
+USAGE = (
+    "Usage: /orch-hooks disengage [hook] | engage [hook] | status,"
+    " where hook is dispatch or guard (both when omitted)"
+)
+
+
+def status_line(session_id, dispatch, guard):
+    """The status line for a session, given each hook's state."""
+    each = "dispatch %s, guard %s" % (dispatch, guard)
+    return "orchestrate hooks for session %s: %s, each%s" % (session_id, each, LASTS)
+
 
 FORM = (
     "Repository: aunger/gallery-button-for-pixel-camera\n"
@@ -364,12 +375,17 @@ class TestHookState(unittest.TestCase):
     def test_status_lines(self):
         self.assertEqual(
             hook_state.status("s1", self.state, environ={}),
-            "orchestrate hooks engaged for session s1" + LASTS,
+            status_line("s1", "engaged", "engaged"),
+        )
+        hook_state.disengage("s1", self.state, hook="guard")
+        self.assertEqual(
+            hook_state.status("s1", self.state, environ={}),
+            status_line("s1", "engaged", "disengaged"),
         )
         hook_state.disengage("s1", self.state)
         self.assertEqual(
             hook_state.status("s1", self.state, environ={}),
-            "orchestrate hooks disengaged for session s1" + LASTS,
+            status_line("s1", "disengaged", "disengaged"),
         )
         self.assertEqual(
             hook_state.status("s1", self.state, {hook_state.ENV_VAR: "1"}),
@@ -428,13 +444,57 @@ class TestHookState(unittest.TestCase):
         self.assertEqual(self.hooks_off("s1"), BOTH)
         self.assertEqual(
             self.context_of(self.expansion("status")),
-            "orch-hooks result: orchestrate hooks disengaged for session s1" + LASTS,
+            "orch-hooks result: " + status_line("s1", "disengaged", "disengaged"),
         )
         self.assertEqual(
             self.context_of(self.expansion(" engage ")),
             "orch-hooks result: orchestrate hooks engaged for session s1" + LASTS,
         )
         self.assertEqual(self.hooks_off("s1"), ())
+
+    def test_disengage_and_engage_can_name_one_hook(self):
+        self.assertEqual(
+            self.context_of(self.expansion("disengage guard")),
+            "orch-hooks result: orchestrate guard hook disengaged for session s1" + LASTS,
+        )
+        self.assertEqual(self.hooks_off("s1"), ("guard",))
+        self.assertEqual(self.read_file(), "s1 guard\n")
+        self.assertEqual(
+            self.context_of(self.expansion("disengage dispatch")),
+            "orch-hooks result: orchestrate dispatch hook disengaged for session s1" + LASTS,
+        )
+        self.assertEqual(self.hooks_off("s1"), BOTH)
+        self.assertEqual(self.read_file(), "s1\n")
+        self.assertEqual(
+            self.context_of(self.expansion("engage dispatch")),
+            "orch-hooks result: orchestrate dispatch hook engaged for session s1" + LASTS,
+        )
+        self.assertEqual(self.hooks_off("s1"), ("guard",))
+        self.assertEqual(
+            self.context_of(self.expansion("status")),
+            "orch-hooks result: " + status_line("s1", "engaged", "disengaged"),
+        )
+        self.expansion("engage guard")
+        self.assertEqual(self.hooks_off("s1"), ())
+        self.assertEqual(self.read_file(), "")
+
+    def test_engaging_one_hook_of_a_bare_listed_session_leaves_the_other_off(self):
+        self.write_file("s1\ns2\n")
+        self.expansion("engage guard")
+        self.assertEqual(self.hooks_off("s1"), ("dispatch",))
+        self.assertEqual(self.hooks_off("s2"), BOTH)
+        self.assertEqual(self.read_file(), "s1 dispatch\ns2\n")
+
+    def test_a_hook_change_under_the_variable_names_the_hook(self):
+        self.assertEqual(
+            self.context_of(self.expansion("disengage guard", environ={hook_state.ENV_VAR: "1"})),
+            "orch-hooks result: orchestrate hooks disengaged for every session by"
+            " ORCHESTRATE_HOOKS_DISENGAGED while Claude Code's environment sets it;"
+            " /orch-hooks and /orchestrate do not change it. /orch-hooks recorded the guard"
+            " hook of session s1 as disengaged, which applies once the variable is unset"
+            " and lasts" + LASTS,
+        )
+        self.assertEqual(self.hooks_off("s1"), ("guard",))
 
     def test_the_bare_command_name_counts_too(self):
         self.assertIn("disengaged", self.context_of(self.expansion("disengage", "orch-hooks")))
@@ -448,16 +508,14 @@ class TestHookState(unittest.TestCase):
         for args in ("", "  ", None):
             self.assertEqual(
                 self.context_of(self.expansion(args)),
-                "orch-hooks result: orchestrate hooks engaged for session s1" + LASTS + "."
-                " Usage: /orch-hooks disengage | engage | status",
+                "orch-hooks result: " + status_line("s1", "engaged", "engaged") + ". " + USAGE,
                 args,
             )
         self.assertEqual(list(hook_state.read_state(self.state)), [])
         hook_state.disengage("s1", self.state)
         self.assertEqual(
             self.context_of(self.expansion(None)),
-            "orch-hooks result: orchestrate hooks disengaged for session s1" + LASTS + "."
-            " Usage: /orch-hooks disengage | engage | status",
+            "orch-hooks result: " + status_line("s1", "disengaged", "disengaged") + ". " + USAGE,
         )
         self.assertEqual(list(hook_state.read_state(self.state)), ["s1"])
 
@@ -465,13 +523,13 @@ class TestHookState(unittest.TestCase):
         self.assertEqual(self.expansion("", session_id="")["decision"], "block")
 
     def test_bad_arguments_block_the_expansion_and_change_nothing(self):
-        for args in ("off", "disengage now"):
+        bad = ("off", "disengage now", "guard", "status guard", "engage guard dispatch")
+        for args in bad:
             output = self.expansion(args)
             self.assertEqual(output["decision"], "block", args)
             self.assertEqual(
                 output["reason"],
-                "Usage: /orch-hooks disengage | engage | status."
-                " A disengage or engage lasts" + LASTS + ".",
+                USAGE + ". A disengage or engage lasts" + LASTS + ".",
                 args,
             )
         self.assertEqual(list(hook_state.read_state(self.state)), [])

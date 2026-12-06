@@ -45,4 +45,4 @@ Its one text field, the branch, takes only git's ref characters, at most 64 of t
 When `subagent_type` names one of this plugin's agents, the hook refuses a `prompt` that is not exactly the form, and says why.
 While `/orchestrate` is active, `scripts/hooks/orchestrator_guard.py` applies the same check to every `SendMessage` the main session sends.
 The agents receive nothing else, so nothing else needs to be forbidden.
-A person can switch both hooks off for a session with `/orch-hooks disengage`; see `README.md`.
+A person can switch both hooks off for a session with `/orch-hooks disengage`, or one of them with `/orch-hooks disengage dispatch` or `/orch-hooks disengage guard`; see `README.md`.
