@@ -355,26 +355,37 @@ def _newest_submitted_review(fetched: object) -> dict:
     )
 
 
+def _submits_review(tool_input: dict) -> bool:
+    """Return True when a `pull_request_review_write` call submits a review.
+
+    Method "create" with no `event` opens a *pending* review, and GitHub
+    stores nothing fetchable for it.  With an `event`, the same method submits
+    immediately, as "submit_pending" does.
+    """
+    method = tool_input.get("method")
+    return method == "submit_pending" or (method == "create" and bool(tool_input.get("event")))
+
+
+def _reviews_url(repo: str, number: str) -> str:
+    """Return the REST URL of a pull request's reviews listing."""
+    return f"{API_ROOT}/repos/{repo}/pulls/{number}/reviews?per_page={REVIEWS_PAGE_SIZE}"
+
+
 def _locate_review_write(tool_input: dict, response: dict) -> Target:
     """Locate a review body, which is fetchable only once the review is submitted.
 
-    `pull_request_review_write` with method "create" and no `event` opens a
-    *pending* review, and GitHub stores nothing fetchable for it.  With an
-    `event`, the same method submits immediately.  Either way the body is
-    verified on the call that submits it, and not before.
+    The body is verified on the call that submits the review, and not before.
     """
     del response  # A submitted review's result carries no identifier at all.
-    method = tool_input.get("method")
-    pending = method == "create" and not tool_input.get("event")
-    if pending or method not in ("create", "submit_pending"):
+    if not _submits_review(tool_input):
         raise Unverifiable(
-            f"a review written with method '{method}' and no submit event is pending, and "
-            "stores nothing fetchable until it is submitted"
+            f"a review written with method '{tool_input.get('method')}' and no submit event "
+            "is pending, and stores nothing fetchable until it is submitted"
         )
     repo = _repo(tool_input)
     number = _require(tool_input.get("pullNumber"), "pull request number")
     return Target(
-        f"{API_ROOT}/repos/{repo}/pulls/{number}/reviews?per_page={REVIEWS_PAGE_SIZE}",
+        _reviews_url(repo, number),
         f"the review just submitted on pull request {repo}#{number}",
         _newest_submitted_review,
     )
@@ -836,6 +847,27 @@ def already_reported(entries: list, status: str, key: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
+def report_unverified(
+    session_id: str, entries: list, tool_name: str, key: str, reason: object
+) -> tuple[int, str]:
+    """Report, once per session for *key*, that text was written and not read back."""
+    # Once per session per key: the point is that the gap is visible, not that
+    # it is repeated on every call.
+    if already_reported(entries, "unverified", key):
+        append_log(session_id, {"tool": tool_name, "status": "unverified-repeat", "key": key})
+        return EXIT_CLEAN, ""
+    append_log(session_id, {"tool": tool_name, "status": "unverified", "key": key})
+    return EXIT_FINDING, (
+        f"GitHub write NOT verified: {tool_name} wrote text and the stored text could "
+        f"not be read back, because {reason}.\n"
+        "  This is not a clean result. Text posted by an agent is sometimes altered in "
+        "storage, silently (issue #909), and this write was not checked. Read it back "
+        "yourself if it carries an at-sign mention, an angle-bracket construct, or "
+        "anything a reader would act on.\n"
+        f"  Reported once per session for {key}."
+    )
+
+
 def check(payload: dict) -> tuple[int, str]:
     """Run the check for one hook payload.  Returns (exit code, message)."""
     tool_name = payload.get("tool_name") or ""
@@ -852,23 +884,7 @@ def check(payload: dict) -> tuple[int, str]:
         target = locate(tool_name, tool_input, payload.get("tool_response"))
         stored = target.stored_object(fetch_stored(target.api_url))
     except Unverifiable as exc:
-        # Once per session per tool: the point is that the gap is visible, not
-        # that it is repeated on every call.
-        if already_reported(entries, "unverified", tool_name):
-            append_log(
-                session_id, {"tool": tool_name, "status": "unverified-repeat", "key": tool_name}
-            )
-            return EXIT_CLEAN, ""
-        append_log(session_id, {"tool": tool_name, "status": "unverified", "key": tool_name})
-        return EXIT_FINDING, (
-            f"GitHub write NOT verified: {tool_name} wrote text and the stored text could "
-            f"not be read back, because {exc}.\n"
-            "  This is not a clean result. Text posted by an agent is sometimes altered in "
-            "storage, silently (issue #909), and this write was not checked. Read it back "
-            "yourself if it carries an at-sign mention, an angle-bracket construct, or "
-            "anything a reader would act on.\n"
-            f"  Reported once per session for {tool_name}."
-        )
+        return report_unverified(session_id, entries, tool_name, tool_name, exc)
 
     deltas = {}
     compared = []
