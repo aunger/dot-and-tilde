@@ -41,8 +41,16 @@ An inline comment added to a pending review is the one write read back later
 than it is made.  GitHub stores nothing addressable for it until the review is
 submitted, so the text sent is recorded whole in the session log, and the
 review's stored comments are compared with those records when this session
-submits it.  A comment whose review is submitted any other way, from another
-session or in GitHub's web interface, is never compared.
+submits it (verify_pending_comments()).
+
+A comment whose review is submitted or deleted any other way, from another
+session or in GitHub's web interface, is never compared.  Its record lives on
+until this session's next review call on that pull request.  One that opens a
+review retires it unseen.  If instead this session submits a pending review it
+did not open, opened elsewhere after the first ended, the record is compared
+with that review, which does not carry it: it is reported as not verified, or,
+when that review holds an unrecorded comment on the same path, compared with
+that comment.
 
 The last one is the point of the whole exercise.  False assurance is the
 expensive failure here: every path where the check cannot run has to say so,
@@ -808,7 +816,9 @@ def read_log(session_id: str) -> list:
     return entries
 
 
-def append_log(session_id: str, entry: dict, keep_whole: str = "") -> bool:
+def append_log(
+    session_id: str, entry: dict, keep_whole: str = "", past_limit: bool = False
+) -> bool:
     """Append one line to the session log, capping the entry rather than the line.
 
     This is what makes "did the check actually run" answerable, which matters
@@ -825,6 +835,10 @@ def append_log(session_id: str, entry: dict, keep_whole: str = "") -> bool:
             compared with the stored comment later and a shortened copy would
             report its own truncation as a removal.  The line cap is skipped
             for such an entry; the log's size limit still applies.
+        past_limit: Write the entry even when the log has reached its size
+            limit.  Only for a short entry that later entries' meaning depends
+            on: the marker that retires a pending review's records, without
+            which they would be compared again with a later review.
 
     Returns:
         True when the entry was written as given, False when it was not: the
@@ -839,7 +853,7 @@ def append_log(session_id: str, entry: dict, keep_whole: str = "") -> bool:
     }
     written = True
     try:
-        if os.path.exists(path) and os.path.getsize(path) > MAX_LOG_BYTES:
+        if not past_limit and os.path.exists(path) and os.path.getsize(path) > MAX_LOG_BYTES:
             if _log_is_marked_full(path):
                 return False
             capped = {"status": LOG_FULL_MARKER, "key": LOG_FULL_MARKER}
@@ -925,8 +939,8 @@ def record_pending_comment(session_id: str, tool_name: str, tool_input: dict) ->
 def pending_records(entries: list, key: str) -> list:
     """Return the comments recorded for the pending review on *key*, oldest first.
 
-    A review submitted or deleted since a comment was recorded took that
-    comment with it, so only the records after the last such call count.
+    Only the records after the last clearing marker count: see
+    verify_pending_comments() for the calls that write one.
     """
     records = []
     for entry in entries:
@@ -985,14 +999,24 @@ def verify_pending_comments(
 ) -> tuple[int, str]:
     """Compare the inline comments recorded for a pending review with the review submitted.
 
-    Runs on every `pull_request_review_write` call.  Submitting a review
-    compares the recorded texts with the stored comments of the review just
-    submitted; deleting a pending review discards them.  Either way the
-    records belong to that review, whatever the comparison finds, so they
-    are cleared.
+    Each `pull_request_review_write` method ends the records made so far on
+    its pull request, and writes a clearing marker that says so:
+
+      - "submit_pending" submits the pending review they were added to, and
+        compares them with the stored comments of the review just submitted.
+      - "delete_pending" discards that review, and them with it.
+      - "create" opens a new review, pending or submitted at once.  GitHub
+        holds one pending review per user per pull request, so a create that
+        succeeded had none to add to: any records left belong to a review
+        submitted or deleted elsewhere, and none of them is in this one.
+
+    A record nothing ends would be compared with the next review submitted
+    on the pull request, which does not carry it.  So the marker is written
+    past the log's size limit, and when it cannot be written at all the
+    records are not compared now either, rather than be compared again later.
     """
     method = tool_input.get("method")
-    if method != "delete_pending" and not _submits_review(tool_input):
+    if method not in ("create", "submit_pending", "delete_pending"):
         return EXIT_CLEAN, ""
     try:
         key = _pull_request_key(tool_input)
@@ -1002,9 +1026,23 @@ def verify_pending_comments(
         # submitted nothing.
         return EXIT_CLEAN, ""
     records = pending_records(entries, key)
-    append_log(session_id, {"tool": tool_name, "status": PENDING_CLEARED, "key": key})
-    if not records or method == "delete_pending":
+    cleared = append_log(
+        session_id,
+        {"tool": tool_name, "status": PENDING_CLEARED, "key": key},
+        past_limit=True,
+    )
+    if not records or method != "submit_pending":
         return EXIT_CLEAN, ""
+    if not cleared:
+        return report_unverified(
+            session_id,
+            entries,
+            tool_name,
+            f"{tool_name} inline comments",
+            "the session log could not record that this review ended, so its "
+            f"{len(records)} recorded inline comment(s) were not compared, rather than "
+            "be compared again with a later review",
+        )
 
     repo = _repo(tool_input)
     number = str(tool_input["pullNumber"])
@@ -1155,8 +1193,8 @@ def check(payload: dict) -> tuple[int, str]:
                 return report_unverified(session_id, entries, tool_name, tool_name, exc)
             return EXIT_CLEAN, ""
         results.append(check_text_write(payload, entries))
-    # Submitting a review takes no text of its own when it carries no body, and
-    # its inline comments are compared all the same.
+    # A review call ends the pending review's records whether or not it carries
+    # text of its own, and a submit compares them.
     if tool_name == REVIEW_WRITE_TOOL:
         results.append(verify_pending_comments(session_id, entries, tool_name, tool_input))
 

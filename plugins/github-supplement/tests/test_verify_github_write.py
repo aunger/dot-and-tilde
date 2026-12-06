@@ -1226,12 +1226,56 @@ class TestPendingComments(unittest.TestCase):
         vgw.check(self.review(method="delete_pending"))
         self.assertEqual(vgw.pending_records(vgw.read_log("s"), "o/r#8"), [])
 
-    def test_opening_a_pending_review_does_not_compare_anything(self):
-        vgw.check(self.add("sent"))
+    def test_opening_a_review_retires_earlier_records_without_comparing_them(self):
+        # GitHub holds one pending review per user per pull request, so records
+        # left when a create succeeds belong to a review that ended elsewhere.
+        for event in ({}, {"event": "COMMENT"}):
+            vgw.check(self.add("sent"))
+            with patch.object(vgw, "fetch_stored") as fetch:
+                self.assertEqual(vgw.check(self.review("create", **event)), (vgw.EXIT_CLEAN, ""))
+            fetch.assert_not_called()
+            self.assertEqual(vgw.pending_records(vgw.read_log("s"), "o/r#8"), [])
+
+    def test_a_review_ended_elsewhere_is_not_compared_with_the_next_one(self):
+        vgw.check(self.add("stale"))
+        # The review carrying "stale" is submitted in the web interface; the
+        # next one is opened, written and submitted here.
+        vgw.check(self.review("create"))
+        vgw.check(self.add("fresh", path="g.py"))
+        with self.stored_review([{"id": 1, "path": "g.py", "body": "fresh"}]):
+            self.assertEqual(vgw.check(self.review()), (vgw.EXIT_CLEAN, ""))
+
+    def test_a_full_log_does_not_leave_a_compared_review_live(self):
+        # The marker that retires a review's records is written past the size
+        # limit, or the next review would be compared with the last one's.
+        vgw.check(self.add("first"))
+        with open(vgw.log_path("s"), "a", encoding="utf-8") as handle:
+            handle.write("x" * (vgw.MAX_LOG_BYTES + 1) + "\n")
+        with self.stored_review([{"id": 1, "path": "f.py", "body": "first"}]):
+            self.assertEqual(vgw.check(self.review()), (vgw.EXIT_CLEAN, ""))
+        self.assertEqual(vgw.check(self.add("second", path="g.py"))[0], vgw.EXIT_FINDING)
         with patch.object(vgw, "fetch_stored") as fetch:
-            vgw.check(self.review(method="create"))
+            self.assertEqual(vgw.check(self.review()), (vgw.EXIT_CLEAN, ""))
         fetch.assert_not_called()
-        self.assertEqual(len(vgw.pending_records(vgw.read_log("s"), "o/r#8")), 1)
+
+    def test_records_that_cannot_be_retired_are_not_compared(self):
+        vgw.check(self.add("sent"))
+        append_log = vgw.append_log
+
+        def refuse_markers(session_id, entry, *args, **kwargs):
+            if entry.get("status") == vgw.PENDING_CLEARED:
+                return False
+            return append_log(session_id, entry, *args, **kwargs)
+
+        with (
+            patch.object(vgw, "append_log", side_effect=refuse_markers),
+            patch.object(vgw, "fetch_stored") as fetch,
+        ):
+            status, message = vgw.check(self.review())
+        fetch.assert_not_called()
+        self.assertEqual(status, vgw.EXIT_FINDING)
+        self.assertIn("NOT verified", message)
+        self.assertIn("could not record that this review ended", message)
 
     def test_comments_on_another_pull_request_are_left_for_its_review(self):
         vgw.check(self.add("elsewhere", number=9))
