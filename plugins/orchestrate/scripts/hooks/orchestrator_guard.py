@@ -50,7 +50,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from dispatch_form import form_errors, refusal
-from hook_state import hooks_disengaged
+from hook_state import hook_disengaged
 
 EDIT_TOOLS = frozenset({"Edit", "Write", "NotebookEdit"})
 SHELL_TOOLS = frozenset({"Bash", "Monitor"})
@@ -201,7 +201,7 @@ def decide(payload):
     """Return (exit_code, message) for a hook payload."""
     if not isinstance(payload, dict) or payload.get("agent_id"):
         return 0, ""
-    if hooks_disengaged(payload.get("session_id")):
+    if hook_disengaged("guard", payload.get("session_id")):
         return 0, ""
     tool = payload.get("tool_name")
     if not isinstance(tool, str):

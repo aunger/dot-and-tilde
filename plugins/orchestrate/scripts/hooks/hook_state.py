@@ -11,10 +11,17 @@ State is per session, in a file the plugin owns:
 
     <plugin root>/.state/disengaged-sessions
 
-one session id per line. A hook whose payload carries a listed session_id
-exits 0 before doing anything else. The file is not committed (dot-and-tilde
-ignores .state/), and a session that never disengaged is never listed, so a
-fresh session always has its hooks.
+one line per disengaged session: a bare session id disengages both hooks,
+and a session id followed by a space and a hook name (HOOKS: "dispatch" for
+check_dispatch.py, "guard" for orchestrator_guard.py) disengages that hook
+alone. A hook whose payload carries a session listed for it exits 0 before
+doing anything else. A file written before hooks could be named holds only
+bare ids, which still read as both. The writer keeps a session with both
+hooks off as a bare id, so a reader that predates the hook names still sees
+it; such a reader takes a line with a hook name for an unknown session, which
+leaves that hook engaged. The file is not committed (dot-and-tilde ignores
+.state/), and a session that never disengaged is never listed, so a fresh
+session always has its hooks.
 
 The file is under the plugin root, not ${CLAUDE_PLUGIN_DATA}, because the
 Orchestrator guard runs as a skill hook (skills/orchestrate/SKILL.md), and
@@ -24,7 +31,7 @@ Every reader and the writer derive the path from this file's location, so
 they agree wherever the plugin is installed. Under a marketplace install an
 update moves the plugin root and so drops the state, which re-engages the
 hooks: the safe direction. A plugin loaded from a fixed directory keeps it,
-and the file only grows, by one session id per disengaged session.
+and the file only grows, by at most one line per disengaged session.
 
 Only a person changes the state. This script runs as the plugin's
 UserPromptExpansion hook (hooks/hooks.json), which Claude Code fires when a
@@ -44,7 +51,7 @@ Claude Code's environment, not the shell's. While it is set, /orch-hooks
 still records a disengage or engage, but every line it reports leads with
 the variable, which governs until Claude Code runs without it.
 
-Standard library only. The hooks import hooks_disengaged() from here.
+Standard library only. The hooks import hook_disengaged() from here.
 """
 
 import json
@@ -59,6 +66,8 @@ STATE_FILE = os.path.join(PLUGIN_ROOT, ".state", STATE_FILE_NAME)
 
 SKILL_NAME = "orch-hooks"
 COMMANDS = ("disengage", "engage", "status")
+# The hooks /orch-hooks can name, as the state file spells them.
+HOOKS = ("dispatch", "guard")
 USAGE = "Usage: /%s %s" % (SKILL_NAME, " | ".join(COMMANDS))
 # Nothing but /orch-hooks writes the state, so a setting outlives a later
 # /orchestrate in the same session. Every line that reports it says so.
@@ -76,55 +85,68 @@ def _state_file(state_file):
     return STATE_FILE if state_file is None else state_file
 
 
-def listed_sessions(state_file=None):
-    """Return the session ids the state file lists, in order, without duplicates."""
+def read_state(state_file=None):
+    """Return {session id: set of disengaged hook names}, in the file's order.
+
+    A bare session id means every hook. A line naming a hook this version
+    does not know, or carrying more than two words, is skipped.
+    """
     try:
         with open(_state_file(state_file), encoding="utf-8") as handle:
             lines = handle.read().splitlines()
     except OSError:
-        return []
-    seen = []
+        return {}
+    state = {}
     for line in lines:
-        line = line.strip()
-        if line and line not in seen:
-            seen.append(line)
-    return seen
+        words = line.split()
+        if len(words) == 1:
+            state.setdefault(words[0], set()).update(HOOKS)
+        elif len(words) == 2 and words[1] in HOOKS:
+            state.setdefault(words[0], set()).add(words[1])
+    return state
 
 
-def write_sessions(sessions, state_file=None):
+def write_state(state, state_file=None):
+    """Write the state back, one bare id for a session with every hook off."""
     state_file = _state_file(state_file)
+    lines = []
+    for session, hooks in state.items():
+        if set(HOOKS) <= hooks:
+            lines.append(session)
+        else:
+            lines.extend("%s %s" % (session, hook) for hook in HOOKS if hook in hooks)
     os.makedirs(os.path.dirname(state_file), exist_ok=True)
     with open(state_file, "w", encoding="utf-8") as handle:
-        handle.writelines(session + "\n" for session in sessions)
+        handle.writelines(line + "\n" for line in lines)
 
 
-def hooks_disengaged(session_id, state_file=None, environ=None):
-    """Return True when a hook should exit early for this session.
+def hook_disengaged(hook, session_id, state_file=None, environ=None):
+    """Return True when the named hook should exit early for this session.
 
-    Either the environment variable is set, or the session id is listed in
-    the state file. A hook with no session id in its payload is governed by
-    the environment variable alone.
+    Either the environment variable is set, which covers both hooks, or the
+    state file lists the session for this hook. A hook with no session id in
+    its payload is governed by the environment variable alone.
     """
     if env_disengaged(environ):
         return True
     if not session_id:
         return False
-    return session_id in listed_sessions(state_file)
+    return hook in read_state(state_file).get(session_id, ())
 
 
 def disengage(session_id, state_file=None, environ=None):
-    sessions = listed_sessions(state_file)
-    if session_id not in sessions:
-        sessions.append(session_id)
-        write_sessions(sessions, state_file)
+    state = read_state(state_file)
+    if state.get(session_id) != set(HOOKS):
+        state[session_id] = set(HOOKS)
+        write_state(state, state_file)
     return _change_line("disengaged", session_id, environ)
 
 
 def engage(session_id, state_file=None, environ=None):
-    sessions = listed_sessions(state_file)
-    if session_id in sessions:
-        sessions.remove(session_id)
-        write_sessions(sessions, state_file)
+    state = read_state(state_file)
+    if session_id in state:
+        del state[session_id]
+        write_state(state, state_file)
     return _change_line("engaged", session_id, environ)
 
 
@@ -160,7 +182,7 @@ def status(session_id, state_file=None, environ=None):
             "orchestrate hooks engaged unless a session is listed in %s; a listed session"
             " stays disengaged %s" % (_state_file(state_file), LASTS)
         )
-    if session_id in listed_sessions(state_file):
+    if read_state(state_file).get(session_id):
         return _session_line("disengaged", session_id)
     return _session_line("engaged", session_id)
 
