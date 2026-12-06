@@ -33,7 +33,7 @@ Run commands from the project root.
 1. Read the project configuration, `${CLAUDE_PROJECT_DIR}/.claude/orchestrate.json`.
    It names the repository, the **named checks** (the CI checks that must be green), the verification-plan marker, the default model, and the round cap.
    The plugin's `README.md` (`${CLAUDE_PLUGIN_ROOT}/README.md`) documents every key.
-2. If the user gave extra information with the launch (anything beyond the issue numbers, a model, or a round cap), **do not launch the cycle or enter the Orchestrator role yet.**
+2. If the user gave extra information with the launch (anything beyond the issue numbers, a model, an effort level, or a round cap), **do not launch the cycle or enter the Orchestrator role yet.**
    Inform the user that details must appear in the issue description or comments, and offer to append the issue description with the extra information before launching.
 3. If no issue was given, ask for one and stop.
    A launch may name its work items in words, such as ``/orchestrate the issue(s) labeled `orchestrate`.``, and you interpret it.
@@ -91,7 +91,7 @@ Only the user can switch the hooks off, with `/orch-hooks disengage`.
 ## Sub-agents
 
 The plugin defines four agents.
-Dispatch each with the Agent tool, `subagent_type` set to the scoped name, the dispatch form as the whole `prompt`, and `model` set per "Model selection".
+Dispatch each with the Agent tool, `subagent_type` set to the scoped name, the dispatch form as the whole `prompt`, and `model` and `effort` set per "Model and effort selection".
 Every dispatch runs in its own git worktree (the agent definitions set `isolation: worktree`; pass `isolation: "worktree"` too).
 
 | Role                 | `subagent_type`                    | Reads from GitHub                                     | Returns                                                                               |
@@ -101,14 +101,28 @@ Every dispatch runs in its own git worktree (the agent definitions set `isolatio
 | Verification Planner | `orchestrate:verification-planner` | the issue and the PR                                  | the verification-plan comment id, and its three lists                                 |
 | Verifier             | `orchestrate:verifier`             | the verification-plan comment and its tracking issues | `Verification passed`, `Verification revealed an error`, or `Verification incomplete` |
 
-### Model selection
+### Model and effort selection
 
-For each role, use the first rule that applies:
+Choose each role's model and its effort separately: neither follows from the other, and a label for one says nothing about the other.
+For each, use the first rule that applies.
+
+The model, passed as the Agent tool's `model`:
 
 1. **User-specified**: the user named a model for this role; use it.
-2. **Label-based**: the work item carries a `c-a-<model>` label; use that model for the Programmer.
-   A `c-r-<model>` label; use that model for the Reviewer.
+2. **Label-based**: the work item carries a `model-author-<model>` label; use that model for the Programmer.
+   A `model-reviewer-<model>` label; use that model for the Reviewer.
 3. **Default**: `default_model` from the project configuration.
+
+The effort, passed as the Agent tool's `effort`:
+
+1. **User-specified**: the user named an effort level for this role; use it.
+2. **Label-based**: the work item carries an `effort-author-<level>` label; use that level for the Programmer.
+   An `effort-reviewer-<level>` label; use that level for the Reviewer.
+3. **Default**: omit `effort`, and the agent runs at the effort Claude Code gives it when none is set.
+
+A level is one of `low`, `medium`, `high`, `xhigh` and `max`.
+Pass the level as named, whichever model the role runs on: the plugin does not check the pair.
+Which levels each model supports is in Claude's [effort documentation](https://platform.claude.com/docs/en/build-with-claude/effort).
 
 ### Resuming
 
