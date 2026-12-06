@@ -42,9 +42,10 @@ updates:
   # exactly in tests/claude-code/package.json and installed with `npm ci` from
   # the lock beside it. The directory holds nothing else, so this entry proposes
   # only Claude Code; its platform packages move in the same pull request.
-  # Same-day Claude Code bumps are intended, so the cooldown block lifts
-  # Dependabot's default three-day delay for it, as the entry above does for
-  # vcs-automation's releases.
+  # The cooldown block holds each Claude Code release for three days before
+  # Dependabot proposes it, the delay every third-party dependency here gets.
+  # Only the entry above lifts it, and only for vcs-automation's releases,
+  # which are the owner's own.
   - package-ecosystem: "npm"
     directory: "/tests/claude-code"
     schedule:
@@ -54,5 +55,3 @@ updates:
       timezone: "UTC"
     cooldown:
       default-days: 3
-      exclude:
-        - "@anthropic-ai/claude-code"
