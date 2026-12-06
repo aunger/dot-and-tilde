@@ -1085,25 +1085,40 @@ def verify_pending_comments(
             )
         )
     if unpaired:
-        paths = sorted({str(record.get("path")) for record in unpaired})
-        append_log(
-            session_id,
-            {
-                "tool": tool_name,
-                "status": "unverified",
-                "key": f"{key}:unpaired",
-                "paths": paths,
-            },
-        )
         reports.append(
-            f"GitHub write NOT verified: {len(unpaired)} inline comment(s) sent to the "
-            f"pending review on {repo}#{number} have no stored comment on the same path "
-            f"in the review just submitted ({', '.join(paths)}), so they were not compared "
-            "with anything.\n"
-            "  Read the submitted review yourself: a comment it does not carry may never "
-            "have been posted."
+            report_uncompared(
+                session_id,
+                tool_name,
+                f"{key}:unpaired",
+                unpaired,
+                f"sent to the pending review on {repo}#{number} have no stored comment on "
+                "the same path in the review just submitted",
+                "Read the submitted review yourself: a comment it does not carry may never "
+                "have been posted.",
+            )
         )
     return (EXIT_FINDING if reports else EXIT_CLEAN), "\n".join(reports)
+
+
+def report_uncompared(
+    session_id: str, tool_name: str, key: str, records: list, what: str, advice: str
+) -> str:
+    """Log recorded inline comments that were not compared, and return their report.
+
+    Args:
+        what: Which comments these are and why they were not compared, read
+            after "N inline comment(s)".
+        advice: What the agent should do about it.
+    """
+    paths = sorted({str(record.get("path")) for record in records})
+    append_log(
+        session_id,
+        {"tool": tool_name, "status": "unverified", "key": key, "paths": paths},
+    )
+    return (
+        f"GitHub write NOT verified: {len(records)} inline comment(s) {what} "
+        f"({', '.join(paths)}), so they were not compared with anything.\n  {advice}"
+    )
 
 
 # ---------------------------------------------------------------------------
