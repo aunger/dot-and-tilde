@@ -868,6 +868,36 @@ def report_unverified(
     )
 
 
+def report_finding(
+    session_id: str,
+    entries: list,
+    tool_name: str,
+    target: Target,
+    deltas: dict,
+    stored: dict,
+    log_fields: dict,
+) -> str:
+    """Log a stored text that differs from what was sent, and return its report."""
+    classes = sorted(
+        {region.classification for regions, _ in deltas.values() for region in regions}
+    )
+    key = target.api_url + "|" + ",".join(classes)
+    repeated = already_reported(entries, "finding", key)
+    append_log(
+        session_id,
+        {
+            "tool": tool_name,
+            "status": "finding",
+            "key": key,
+            "url": target.api_url,
+            "classes": classes,
+            **log_fields,
+        },
+    )
+    html_url = stored.get("html_url") if isinstance(stored.get("html_url"), str) else ""
+    return build_report(tool_name, target, deltas, repeated, html_url)
+
+
 def check(payload: dict) -> tuple[int, str]:
     """Run the check for one hook payload.  Returns (exit code, message)."""
     tool_name = payload.get("tool_name") or ""
@@ -912,25 +942,15 @@ def check(payload: dict) -> tuple[int, str]:
         )
 
     if deltas:
-        classes = sorted(
-            {region.classification for regions, _ in deltas.values() for region in regions}
-        )
-        key = target.api_url + "|" + ",".join(classes)
-        repeated = already_reported(entries, "finding", key)
-        append_log(
+        report = report_finding(
             session_id,
-            {
-                "tool": tool_name,
-                "status": "finding",
-                "key": key,
-                "url": target.api_url,
-                "classes": classes,
-                "compared": sorted(compared),
-                "uncompared": sorted(missing),
-            },
+            entries,
+            tool_name,
+            target,
+            deltas,
+            stored,
+            {"compared": sorted(compared), "uncompared": sorted(missing)},
         )
-        html_url = stored.get("html_url") if isinstance(stored.get("html_url"), str) else ""
-        report = build_report(tool_name, target, deltas, repeated, html_url)
         return EXIT_FINDING, report + ("\n" + uncompared if uncompared else "")
 
     if missing:
