@@ -922,6 +922,18 @@ class TestLog(unittest.TestCase):
         entries = vgw.read_log("s1")
         self.assertEqual([entry["status"] for entry in entries], [vgw.LOG_FULL_MARKER])
 
+    def test_a_kept_value_is_written_whole_and_reported_written(self):
+        long_text = "y" * (vgw.MAX_LOG_LINE_CHARS * 2)
+        written = vgw.append_log("s1", {"status": "s", "key": "k", "body": long_text}, "body")
+        self.assertTrue(written)
+        self.assertEqual(vgw.read_log("s1")[0]["body"], long_text)
+
+    def test_an_entry_a_full_log_drops_is_reported_not_written(self):
+        with open(vgw.log_path("s1"), "w", encoding="utf-8") as handle:
+            handle.write("x" * (vgw.MAX_LOG_BYTES + 1) + "\n")
+        self.assertFalse(vgw.append_log("s1", {"status": "clean", "key": "a"}))
+        self.assertFalse(vgw.append_log("s1", {"status": "clean", "key": "b"}))
+
     def test_already_reported_matches_on_status_and_key(self):
         entries = [{"status": "finding", "key": "url|removal"}]
         self.assertTrue(vgw.already_reported(entries, "finding", "url|removal"))
@@ -989,8 +1001,8 @@ class TestCheck(unittest.TestCase):
 
     def test_an_unverifiable_write_is_reported_once_per_session(self):
         pending = payload(
-            "mcp__github__add_comment_to_pending_review",
-            {"owner": "o", "repo": "r", "pullNumber": 1, "path": "f", "body": "b"},
+            "mcp__github__pull_request_review_write",
+            {"method": "create", "owner": "o", "repo": "r", "pullNumber": 1, "body": "b"},
             None,
             "s",
         )
@@ -1073,6 +1085,213 @@ class TestCheck(unittest.TestCase):
         self.assertEqual(status, vgw.EXIT_FINDING)
         self.assertIn('field "body"', message)
         self.assertNotIn('field "title"', message)
+
+
+REVIEWS_URL = "https://api.github.com/repos/o/r/pulls/8/reviews?per_page=100"
+REVIEW_COMMENTS_URL = "https://api.github.com/repos/o/r/pulls/8/reviews/77/comments?per_page=100"
+
+
+class TestPendingComments(unittest.TestCase):
+    """Inline comments are recorded when sent and compared when the review is submitted."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        patcher = patch("tempfile.gettempdir", return_value=self.tmp.name)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    @staticmethod
+    def add(body, path="f.py", number=8):
+        return payload(
+            "mcp__github__add_comment_to_pending_review",
+            {
+                "owner": "o",
+                "repo": "r",
+                "pullNumber": number,
+                "path": path,
+                "line": 3,
+                "body": body,
+            },
+            "pending review comment added",
+            "s",
+        )
+
+    @staticmethod
+    def review(method="submit_pending", **fields):
+        return payload(
+            "mcp__github__pull_request_review_write",
+            dict({"method": method, "owner": "o", "repo": "r", "pullNumber": 8}, **fields),
+            "pull request review submitted successfully",
+            "s",
+        )
+
+    @staticmethod
+    def stored_review(comments, review_body=""):
+        """Return a fetch_stored stand-in serving one submitted review and its comments."""
+        responses = {
+            REVIEWS_URL: [{"id": 77, "state": "COMMENTED", "body": review_body}],
+            REVIEW_COMMENTS_URL: comments,
+        }
+        return patch.object(vgw, "fetch_stored", side_effect=lambda url: responses[url])
+
+    def test_adding_a_comment_is_silent_and_records_its_whole_text(self):
+        body = "x" * (vgw.MAX_LOG_LINE_CHARS * 2)
+        with patch.object(vgw, "fetch_stored") as fetch:
+            self.assertEqual(vgw.check(self.add(body)), (vgw.EXIT_CLEAN, ""))
+        fetch.assert_not_called()
+        records = vgw.pending_records(vgw.read_log("s"), "o/r#8")
+        self.assertEqual([(record["path"], record["body"]) for record in records], [("f.py", body)])
+
+    def test_a_comment_that_cannot_be_recorded_is_reported_now(self):
+        with open(vgw.log_path("s"), "w", encoding="utf-8") as handle:
+            handle.write("x" * (vgw.MAX_LOG_BYTES + 1) + "\n")
+        status, message = vgw.check(self.add("hello"))
+        self.assertEqual(status, vgw.EXIT_FINDING)
+        self.assertIn("NOT verified", message)
+        self.assertIn("could not be recorded", message)
+
+    def test_matching_comments_are_clean_and_logged_one_by_one(self):
+        vgw.check(self.add("first"))
+        vgw.check(self.add("second", path="g.py"))
+        comments = [
+            {"id": 1, "path": "f.py", "body": "first\n"},
+            {"id": 2, "path": "g.py", "body": "second"},
+        ]
+        with self.stored_review(comments):
+            self.assertEqual(vgw.check(self.review()), (vgw.EXIT_CLEAN, ""))
+        clean = [entry["key"] for entry in vgw.read_log("s") if entry.get("status") == "clean"]
+        self.assertEqual(
+            clean,
+            [
+                "https://api.github.com/repos/o/r/pulls/comments/1",
+                "https://api.github.com/repos/o/r/pulls/comments/2",
+            ],
+        )
+
+    def test_an_altered_comment_is_reported_with_its_delta(self):
+        vgw.check(self.add("ask @dependabot to rebase"))
+        comments = [
+            {
+                "id": 5,
+                "path": "f.py",
+                "body": f"ask @{MIDDLE_DOT}dependabot to rebase",
+                "html_url": "https://github.com/o/r/pull/8#discussion_r5",
+            }
+        ]
+        with self.stored_review(comments):
+            status, message = vgw.check(self.review())
+        self.assertEqual(status, vgw.EXIT_FINDING)
+        self.assertIn("altered in storage", message)
+        self.assertIn("inline comment 5 on f.py", message)
+        self.assertIn("pulls/comments/5", message)
+        self.assertIn("discussion_r5", message)
+        self.assertIn("\\u00b7", message)
+        self.assertIn("notifies nobody", message)
+
+    def test_a_long_comment_is_not_reported_as_cut_short(self):
+        # A copy shortened by the log's caps would report its own truncation
+        # as a removal on every long comment.
+        body = "word " * 1000
+        vgw.check(self.add(body))
+        with self.stored_review([{"id": 1, "path": "f.py", "body": body}]):
+            self.assertEqual(vgw.check(self.review()), (vgw.EXIT_CLEAN, ""))
+
+    def test_a_submit_with_no_body_still_compares_the_comments(self):
+        vgw.check(self.add("sent"))
+        with self.stored_review([{"id": 1, "path": "f.py", "body": "stored"}]):
+            status, message = vgw.check(self.review(event="COMMENT"))
+        self.assertEqual(status, vgw.EXIT_FINDING)
+        self.assertIn("inline comment 1", message)
+
+    def test_the_review_body_and_its_comments_are_both_compared(self):
+        vgw.check(self.add("comment"))
+        comments = [{"id": 1, "path": "f.py", "body": "comment, altered"}]
+        with self.stored_review(comments, review_body="body, altered"):
+            status, message = vgw.check(self.review(body="body"))
+        self.assertEqual(status, vgw.EXIT_FINDING)
+        self.assertIn("wrote the review just submitted", message)
+        self.assertIn("inline comment 1", message)
+
+    def test_comments_are_compared_once_and_not_again_on_the_next_review(self):
+        vgw.check(self.add("sent"))
+        with self.stored_review([{"id": 1, "path": "f.py", "body": "sent"}]):
+            vgw.check(self.review())
+        with patch.object(vgw, "fetch_stored") as fetch:
+            self.assertEqual(vgw.check(self.review()), (vgw.EXIT_CLEAN, ""))
+        fetch.assert_not_called()
+
+    def test_deleting_the_pending_review_discards_its_comments(self):
+        vgw.check(self.add("sent"))
+        vgw.check(self.review(method="delete_pending"))
+        self.assertEqual(vgw.pending_records(vgw.read_log("s"), "o/r#8"), [])
+
+    def test_opening_a_pending_review_does_not_compare_anything(self):
+        vgw.check(self.add("sent"))
+        with patch.object(vgw, "fetch_stored") as fetch:
+            vgw.check(self.review(method="create"))
+        fetch.assert_not_called()
+        self.assertEqual(len(vgw.pending_records(vgw.read_log("s"), "o/r#8")), 1)
+
+    def test_comments_on_another_pull_request_are_left_for_its_review(self):
+        vgw.check(self.add("elsewhere", number=9))
+        with patch.object(vgw, "fetch_stored") as fetch:
+            self.assertEqual(vgw.check(self.review()), (vgw.EXIT_CLEAN, ""))
+        fetch.assert_not_called()
+        self.assertEqual(len(vgw.pending_records(vgw.read_log("s"), "o/r#9")), 1)
+
+    def test_a_comment_the_review_does_not_carry_is_reported_as_not_verified(self):
+        vgw.check(self.add("posted"))
+        vgw.check(self.add("lost", path="g.py"))
+        with self.stored_review([{"id": 1, "path": "f.py", "body": "posted"}]):
+            status, message = vgw.check(self.review())
+        self.assertEqual(status, vgw.EXIT_FINDING)
+        self.assertIn("NOT verified: 1 inline comment(s)", message)
+        self.assertIn("g.py", message)
+
+    def test_a_failed_read_back_of_the_comments_is_not_verified_rather_than_clean(self):
+        vgw.check(self.add("sent"))
+        failing = vgw.Unverifiable("GET x returned HTTP 500")
+        with patch.object(vgw, "fetch_stored", side_effect=failing):
+            status, message = vgw.check(self.review())
+        self.assertEqual(status, vgw.EXIT_FINDING)
+        self.assertIn("NOT verified", message)
+        self.assertIn("HTTP 500, so the 1 inline comment(s)", message)
+
+    def test_a_review_whose_comments_may_be_paginated_is_not_verified(self):
+        vgw.check(self.add("sent"))
+        comments = [
+            {"id": n, "path": "f.py", "body": "sent"} for n in range(vgw.REVIEW_COMMENTS_PAGE_SIZE)
+        ]
+        with self.stored_review(comments):
+            status, message = vgw.check(self.review())
+        self.assertEqual(status, vgw.EXIT_FINDING)
+        self.assertIn("did not fetch", message)
+
+    def test_a_matching_text_is_paired_before_an_earlier_comment_on_the_same_path(self):
+        records = [{"path": "f.py", "body": "one"}, {"path": "f.py", "body": "two"}]
+        stored = [
+            {"id": 1, "path": "f.py", "body": "two"},
+            {"id": 2, "path": "f.py", "body": "one"},
+        ]
+        pairs, unpaired = vgw.pair_comments(records, stored)
+        self.assertEqual(
+            [(record["body"], comment["id"]) for record, comment in pairs], [("one", 2), ("two", 1)]
+        )
+        self.assertEqual(unpaired, [])
+
+    def test_an_altered_text_is_paired_with_the_earliest_remaining_comment_on_its_path(self):
+        records = [{"path": "f.py", "body": "one"}, {"path": "f.py", "body": "two"}]
+        stored = [
+            {"id": 3, "path": "f.py", "body": "two, altered"},
+            {"id": 2, "path": "f.py", "body": "one, altered"},
+            {"id": 4, "path": "g.py", "body": "one"},
+        ]
+        pairs, unpaired = vgw.pair_comments(records, stored)
+        self.assertEqual(
+            [(record["body"], comment["id"]) for record, comment in pairs], [("one", 2), ("two", 3)]
+        )
+        self.assertEqual(unpaired, [])
 
 
 class TestMain(unittest.TestCase):
