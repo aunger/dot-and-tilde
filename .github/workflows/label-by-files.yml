@@ -42,7 +42,7 @@ jobs:
           rules: |
             {
               "automated tests": {"mode": "every-file", "paths": ["**/test_?*.py", "**/test_?*.sh"]},
-              "ci": {"mode": "every-file", "paths": [".github/**"]},
+              "ci": {"mode": "every-file", "paths": [".github/**", "tests/claude-code/**"]},
               "documentation": {"mode": "every-file", "paths": ["**/README.md"]},
               "plugin: orchestrate": {"mode": "any-file", "paths": ["plugins/orchestrate/**"]},
               "plugin: github-supplement": {"mode": "any-file", "paths": ["plugins/github-supplement/**"]},
