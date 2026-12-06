@@ -3,6 +3,6 @@
   "private": true,
   "description": "The Claude Code CLI test.yml installs.",
   "dependencies": {
-    "@anthropic-ai/claude-code": "2.1.318"
+    "@anthropic-ai/claude-code": "2.1.337"
   }
 }
