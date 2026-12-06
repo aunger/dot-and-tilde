@@ -26,7 +26,11 @@ name: Administrative merge holds
 # the Author and Reviewer round), and one set would let `verified` remove
 # `changes requested` and open the gate. The snooze ladder is a set too, so an
 # issue carries at most one rung, and the `test-failure` prefix keeps
-# `test-failure` and `test-failure-archive` apart.
+# `test-failure` and `test-failure-archive` apart. The `model-author-`,
+# `model-reviewer-`, `effort-author-` and `effort-reviewer-` prefixes are four
+# separate groups, so a work item carries at most one model and one effort
+# label for each of the Author and the Reviewer, and setting one never removes
+# another.
 #
 # The tables are shared: propagate-issue-labels.yml and
 # reconcile-issue-labels.yml take the same sets and prefixes, and
@@ -69,7 +73,7 @@ jobs:
               ["snooze 3 days", "snooze 7 days", "snooze 14 days", "snooze 30 days", "snooze 90 days", "snooze 180 days"]
             ]
           exclusive-prefixes: |
-            ["c-a-", "c-r-", "test-failure"]
+            ["model-author-", "model-reviewer-", "effort-author-", "effort-reviewer-", "test-failure"]
 
       - name: Red to hold merge, not a failure
         if: github.event_name == 'pull_request'

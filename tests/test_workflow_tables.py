@@ -41,7 +41,7 @@ PROTOCOL_SETS = [
     {"verification needed", "verified"},
     {"changes requested", "changes done"},
 ]
-PROTOCOL_PREFIXES = {"c-a-", "c-r-"}
+PROTOCOL_PREFIXES = {"model-author-", "model-reviewer-", "effort-author-", "effort-reviewer-"}
 GATE_JOB_NAME = "Administrative merge holds (not failure)"
 
 
