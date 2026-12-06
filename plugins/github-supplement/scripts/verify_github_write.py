@@ -34,29 +34,13 @@ payload on stdin and:
     text matches what was sent (no output, no context, no tokens);
   - reports the delta, once, when they differ;
   - reports that it *could not* verify, once per session per tool, when the
-    write is real but unreachable (an unrecognized tool, a pending review body
-    that is not fetchable yet, an API error, a missing token).
+    write is real but unreachable (an unrecognized tool, a pending review
+    comment that is not fetchable yet, an API error, a missing token).
 
 The last one is the point of the whole exercise.  False assurance is the
 expensive failure here: every path where the check cannot run has to say so,
 because a checker that silently never runs converts absence of warnings into
 false assurance.
-
-An inline comment added to a pending review is the one write read back later
-than it is made.  GitHub stores nothing addressable for it until the review is
-submitted, so the text sent is recorded whole in the session log, and the
-review's stored comments are compared with those records when this session
-submits it (verify_pending_comments()).
-
-A comment whose review is submitted or deleted any other way, from another
-session or in GitHub's web interface, is never compared.  Its record lives on
-until this session's next review call on that pull request.  One that opens a
-review retires it and reports it as not compared, so the agent can read it
-back.  If instead this session submits a pending review it did not open,
-opened elsewhere after the first ended, the record is compared with that
-review, which does not carry it: it is reported as not verified, or, when that
-review holds an unrecorded comment on the same path, compared with that
-comment.
 
 Exit codes, which `post-tool-use-github-readback.sh` forwards:
 
@@ -371,37 +355,26 @@ def _newest_submitted_review(fetched: object) -> dict:
     )
 
 
-def _submits_review(tool_input: dict) -> bool:
-    """Return True when a `pull_request_review_write` call submits a review.
-
-    Method "create" with no `event` opens a *pending* review, and GitHub
-    stores nothing fetchable for it.  With an `event`, the same method submits
-    immediately, as "submit_pending" does.
-    """
-    method = tool_input.get("method")
-    return method == "submit_pending" or (method == "create" and bool(tool_input.get("event")))
-
-
-def _reviews_url(repo: str, number: str) -> str:
-    """Return the REST URL of a pull request's reviews listing."""
-    return f"{API_ROOT}/repos/{repo}/pulls/{number}/reviews?per_page={REVIEWS_PAGE_SIZE}"
-
-
 def _locate_review_write(tool_input: dict, response: dict) -> Target:
     """Locate a review body, which is fetchable only once the review is submitted.
 
-    The body is verified on the call that submits the review, and not before.
+    `pull_request_review_write` with method "create" and no `event` opens a
+    *pending* review, and GitHub stores nothing fetchable for it.  With an
+    `event`, the same method submits immediately.  Either way the body is
+    verified on the call that submits it, and not before.
     """
     del response  # A submitted review's result carries no identifier at all.
-    if not _submits_review(tool_input):
+    method = tool_input.get("method")
+    pending = method == "create" and not tool_input.get("event")
+    if pending or method not in ("create", "submit_pending"):
         raise Unverifiable(
-            f"a review written with method '{tool_input.get('method')}' and no submit event "
-            "is pending, and stores nothing fetchable until it is submitted"
+            f"a review written with method '{method}' and no submit event is pending, and "
+            "stores nothing fetchable until it is submitted"
         )
     repo = _repo(tool_input)
     number = _require(tool_input.get("pullNumber"), "pull request number")
     return Target(
-        _reviews_url(repo, number),
+        f"{API_ROOT}/repos/{repo}/pulls/{number}/reviews?per_page={REVIEWS_PAGE_SIZE}",
         f"the review just submitted on pull request {repo}#{number}",
         _newest_submitted_review,
     )
@@ -416,11 +389,17 @@ def _locate_review_comment_reply(tool_input: dict, response: dict) -> Target:
     )
 
 
+def _locate_pending_review_comment(tool_input: dict, response: dict) -> Target:
+    del tool_input, response
+    raise Unverifiable(
+        "a comment on a pending review stores nothing fetchable until the review is "
+        "submitted, so its text cannot be read back at write time"
+    )
+
+
 # Tool name (without the mcp__github__ prefix) to the function that says where
 # the stored object lives.  A tool that carries text and is not in this table
 # is reported as an unverified write rather than skipped silently.
-# add_comment_to_pending_review is the exception: check() records its text to
-# compare once the review is submitted, and never asks where it is stored.
 LOCATORS = {
     "issue_write": _locate_issue_write,
     "add_issue_comment": _locate_issue_comment,
@@ -429,6 +408,7 @@ LOCATORS = {
     "update_pull_request": _locate_update_pull_request,
     "pull_request_review_write": _locate_review_write,
     "add_reply_to_pull_request_comment": _locate_review_comment_reply,
+    "add_comment_to_pending_review": _locate_pending_review_comment,
 }
 
 
@@ -805,9 +785,7 @@ def read_log(session_id: str) -> list:
     return entries
 
 
-def append_log(
-    session_id: str, entry: dict, keep_whole: str = "", past_limit: bool = False
-) -> bool:
+def append_log(session_id: str, entry: dict) -> None:
     """Append one line to the session log, capping the entry rather than the line.
 
     This is what makes "did the check actually run" answerable, which matters
@@ -817,45 +795,22 @@ def append_log(
     produce a line that cannot be parsed, and an unparseable line is an entry
     that vanishes; long values are shortened instead.  A log that has reached
     its size limit says so once, rather than going quiet.
-
-    Args:
-        keep_whole: The one key whose value is written whole, uncapped.  A
-            pending review comment's text is recorded this way, because it is
-            compared with the stored comment later and a shortened copy would
-            report its own truncation as a removal.  The line cap is skipped
-            for such an entry; the log's size limit still applies.
-        past_limit: Write the entry even when the log has reached its size
-            limit.  Only for a short entry that later entries' meaning depends
-            on: the marker that retires a pending review's records, without
-            which they would be compared again with a later review.
-
-    Returns:
-        True when the entry was written as given, False when it was not: the
-        log was full, or could not be written.
     """
     path = log_path(session_id)
     capped = {
-        key: (
-            value[:MAX_LOG_VALUE_CHARS] if isinstance(value, str) and key != keep_whole else value
-        )
+        key: (value[:MAX_LOG_VALUE_CHARS] if isinstance(value, str) else value)
         for key, value in entry.items()
     }
-    written = True
     try:
-        if not past_limit and os.path.exists(path) and os.path.getsize(path) > MAX_LOG_BYTES:
+        if os.path.exists(path) and os.path.getsize(path) > MAX_LOG_BYTES:
             if _log_is_marked_full(path):
-                return False
+                return
             capped = {"status": LOG_FULL_MARKER, "key": LOG_FULL_MARKER}
-            keep_whole = ""
-            written = False
-        line = json.dumps(capped, ensure_ascii=True)
-        if not keep_whole:
-            line = line[:MAX_LOG_LINE_CHARS]
+        line = json.dumps(capped, ensure_ascii=True)[:MAX_LOG_LINE_CHARS]
         with open(path, "a", encoding="utf-8") as handle:
             handle.write(line + "\n")
     except OSError:
-        return False
-    return written
+        return
 
 
 def _log_is_marked_full(path: str) -> bool:
@@ -877,323 +832,8 @@ def already_reported(entries: list, status: str, key: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Inline comments on a pending review
-# ---------------------------------------------------------------------------
-
-PENDING_COMMENT_TOOL = TOOL_PREFIX + "add_comment_to_pending_review"
-REVIEW_WRITE_TOOL = TOOL_PREFIX + "pull_request_review_write"
-PENDING_RECORDED = "pending-comment"
-PENDING_CLEARED = "pending-cleared"
-
-# A review carrying this many comments may have more on a page this checker
-# did not fetch, and is reported as unverified rather than guessed at.
-REVIEW_COMMENTS_PAGE_SIZE = 100
-
-
-def _pull_request_key(tool_input: dict) -> str:
-    """Return the session-log key of the pull request a review call writes to."""
-    repo = _repo(tool_input)
-    number = _require(tool_input.get("pullNumber"), "pull request number")
-    return f"{repo}#{number}".lower()
-
-
-def record_pending_comment(session_id: str, tool_name: str, tool_input: dict) -> None:
-    """Record the text of an inline comment added to a pending review.
-
-    GitHub stores nothing addressable for the comment until the review is
-    submitted, so there is nothing to read back yet.  What a read-back needs
-    is the text that was sent, which only the writer has, so it goes into the
-    session log whole, and verify_pending_comments() compares it with the
-    stored comment when this session submits the review.
-
-    Raises:
-        Unverifiable: when the text cannot be recorded, so it will never be
-            compared and the gap has to be reported now.
-    """
-    entry = {
-        "tool": tool_name,
-        "status": PENDING_RECORDED,
-        "key": _pull_request_key(tool_input),
-        "path": str(tool_input.get("path") or ""),
-        "body": tool_input["body"],
-    }
-    if not append_log(session_id, entry, keep_whole="body"):
-        raise Unverifiable(
-            "a comment on a pending review stores nothing fetchable until the review is "
-            "submitted, and its text could not be recorded in the session log to be "
-            "compared then"
-        )
-
-
-def pending_records(entries: list, key: str) -> list:
-    """Return the comments recorded for the pending review on *key*, oldest first.
-
-    Only the records after the last clearing marker count: see
-    verify_pending_comments() for the calls that write one.
-    """
-    records = []
-    for entry in entries:
-        if entry.get("key") != key:
-            continue
-        if entry.get("status") == PENDING_CLEARED:
-            records = []
-        elif entry.get("status") == PENDING_RECORDED and isinstance(entry.get("body"), str):
-            records.append(entry)
-    return records
-
-
-def pair_comments(records: list, stored: list) -> tuple[list, list]:
-    """Pair each recorded text with the stored comment it became.
-
-    A stored comment carries no reference to the call that wrote it, so a
-    record is paired with an unpaired stored comment on the same path: one
-    whose text matches first, then the earliest remaining.  Matching first
-    keeps a retried or repeated comment from being paired with its neighbor.
-
-    Returns:
-        The (record, stored comment) pairs, and the records left unpaired.
-    """
-    remaining = sorted(
-        (
-            comment
-            for comment in stored
-            if isinstance(comment, dict) and isinstance(comment.get("body"), str)
-        ),
-        key=lambda comment: comment.get("id") or 0,
-    )
-    pairs = []
-    for exact in (True, False):
-        left = []
-        for record in records:
-            comment = next(
-                (
-                    comment
-                    for comment in remaining
-                    if comment.get("path") == record.get("path")
-                    and (not exact or normalize(comment["body"]) == normalize(record["body"]))
-                ),
-                None,
-            )
-            if comment is None:
-                left.append(record)
-                continue
-            remaining.remove(comment)
-            pairs.append((record, comment))
-        records = left
-    return pairs, records
-
-
-def verify_pending_comments(
-    session_id: str, entries: list, tool_name: str, tool_input: dict
-) -> tuple[int, str]:
-    """Compare the inline comments recorded for a pending review with the review submitted.
-
-    Each `pull_request_review_write` method ends the records made so far on
-    its pull request, and writes a clearing marker that says so:
-
-      - "submit_pending" submits the pending review they were added to, and
-        compares them with the stored comments of the review just submitted.
-      - "delete_pending" discards that review, and them with it.  Its
-        comments never became public, so there is nothing to report.
-      - "create" opens a new review, pending or submitted at once.  GitHub
-        holds one pending review per user per pull request, so a create that
-        succeeded had none to add to: any records left belong to a review
-        submitted or deleted elsewhere, and none of them is in this one.
-        They are reported as not compared, because they may have been posted
-        with that review, and because the hook cannot tell a create GitHub
-        refused, for a review still pending, from one it accepted.
-
-    A record nothing ends would be compared with the next review submitted
-    on the pull request, which does not carry it.  So the marker is written
-    past the log's size limit, and when it cannot be written at all the
-    records are not compared now either, rather than be compared again later.
-    """
-    method = tool_input.get("method")
-    if method not in ("create", "submit_pending", "delete_pending"):
-        return EXIT_CLEAN, ""
-    try:
-        key = _pull_request_key(tool_input)
-    except Unverifiable:
-        # No pull request to look records up by.  The GitHub MCP server
-        # requires all three fields, so this is a call it refused, which
-        # submitted nothing.
-        return EXIT_CLEAN, ""
-    records = pending_records(entries, key)
-    cleared = append_log(
-        session_id,
-        {"tool": tool_name, "status": PENDING_CLEARED, "key": key},
-        past_limit=True,
-    )
-    if not records or method == "delete_pending":
-        return EXIT_CLEAN, ""
-    repo = _repo(tool_input)
-    number = str(tool_input["pullNumber"])
-    if method == "create":
-        return EXIT_FINDING, report_uncompared(
-            session_id,
-            tool_name,
-            f"{key}:retired",
-            records,
-            f"sent to an earlier pending review on {repo}#{number} were retired by this create",
-            "A create that succeeds had no pending review to add to, so the one carrying "
-            "them was submitted or deleted outside this session: read back any of them that "
-            "were posted. If that review is still pending, this create was refused instead: "
-            "submit the review with submit_pending, and read its comments back yourself, "
-            "since their records are gone.",
-        )
-    if not cleared:
-        return report_unverified(
-            session_id,
-            entries,
-            tool_name,
-            f"{tool_name} inline comments",
-            "the session log could not record that this review ended, so its "
-            f"{len(records)} recorded inline comment(s) were not compared, rather than "
-            "be compared again with a later review",
-        )
-
-    try:
-        review = _newest_submitted_review(fetch_stored(_reviews_url(repo, number)))
-        review_id = _require(review.get("id"), "review id")
-        stored = fetch_stored(
-            f"{API_ROOT}/repos/{repo}/pulls/{number}/reviews/{review_id}/comments"
-            f"?per_page={REVIEW_COMMENTS_PAGE_SIZE}"
-        )
-        if not isinstance(stored, list):
-            raise Unverifiable("the review's comments did not come back as a list")
-        if len(stored) >= REVIEW_COMMENTS_PAGE_SIZE:
-            raise Unverifiable(
-                f"the review has at least {REVIEW_COMMENTS_PAGE_SIZE} comments, so some "
-                "may be on a page this checker did not fetch"
-            )
-    except Unverifiable as exc:
-        return report_unverified(
-            session_id,
-            entries,
-            tool_name,
-            f"{tool_name} inline comments",
-            f"{exc}, so the {len(records)} inline comment(s) sent to the pending review "
-            "were not compared",
-        )
-
-    pairs, unpaired = pair_comments(records, stored)
-    reports = []
-    for record, comment in pairs:
-        target = Target(
-            f"{API_ROOT}/repos/{repo}/pulls/comments/{comment.get('id')}",
-            f"inline comment {comment.get('id')} on {record.get('path')} in the review "
-            f"just submitted on pull request {repo}#{number}",
-        )
-        regions, omitted = diff_regions(normalize(record["body"]), normalize(comment["body"]))
-        if not regions:
-            append_log(
-                session_id,
-                {"tool": tool_name, "status": "clean", "key": target.api_url, "fields": ["body"]},
-            )
-            continue
-        reports.append(
-            report_finding(
-                session_id,
-                entries,
-                tool_name,
-                target,
-                {"body": (regions, omitted)},
-                comment,
-                {"compared": ["body"], "uncompared": []},
-            )
-        )
-    if unpaired:
-        reports.append(
-            report_uncompared(
-                session_id,
-                tool_name,
-                f"{key}:unpaired",
-                unpaired,
-                f"sent to the pending review on {repo}#{number} have no stored comment on "
-                "the same path in the review just submitted",
-                "Read the submitted review yourself. A comment it does not carry may never "
-                "have been posted, or may have gone out with an earlier review submitted "
-                "outside this session.",
-            )
-        )
-    return (EXIT_FINDING if reports else EXIT_CLEAN), "\n".join(reports)
-
-
-def report_uncompared(
-    session_id: str, tool_name: str, key: str, records: list, what: str, advice: str
-) -> str:
-    """Log recorded inline comments that were not compared, and return their report.
-
-    Args:
-        what: Which comments these are and why they were not compared, read
-            after "N inline comment(s)".
-        advice: What the agent should do about it.
-    """
-    paths = sorted({str(record.get("path")) for record in records})
-    append_log(
-        session_id,
-        {"tool": tool_name, "status": "unverified", "key": key, "paths": paths},
-    )
-    return (
-        f"GitHub write NOT verified: {len(records)} inline comment(s) {what} "
-        f"({', '.join(paths)}), so they were not compared with anything.\n  {advice}"
-    )
-
-
-# ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
-
-
-def report_unverified(
-    session_id: str, entries: list, tool_name: str, key: str, reason: object
-) -> tuple[int, str]:
-    """Report, once per session for *key*, that text was written and not read back."""
-    # Once per session per key: the point is that the gap is visible, not that
-    # it is repeated on every call.
-    if already_reported(entries, "unverified", key):
-        append_log(session_id, {"tool": tool_name, "status": "unverified-repeat", "key": key})
-        return EXIT_CLEAN, ""
-    append_log(session_id, {"tool": tool_name, "status": "unverified", "key": key})
-    return EXIT_FINDING, (
-        f"GitHub write NOT verified: {tool_name} wrote text and the stored text could "
-        f"not be read back, because {reason}.\n"
-        "  This is not a clean result. Text posted by an agent is sometimes altered in "
-        "storage, silently (issue #909), and this write was not checked. Read it back "
-        "yourself if it carries an at-sign mention, an angle-bracket construct, or "
-        "anything a reader would act on.\n"
-        f"  Reported once per session for {key}."
-    )
-
-
-def report_finding(
-    session_id: str,
-    entries: list,
-    tool_name: str,
-    target: Target,
-    deltas: dict,
-    stored: dict,
-    log_fields: dict,
-) -> str:
-    """Log a stored text that differs from what was sent, and return its report."""
-    classes = sorted(
-        {region.classification for regions, _ in deltas.values() for region in regions}
-    )
-    key = target.api_url + "|" + ",".join(classes)
-    repeated = already_reported(entries, "finding", key)
-    append_log(
-        session_id,
-        {
-            "tool": tool_name,
-            "status": "finding",
-            "key": key,
-            "url": target.api_url,
-            "classes": classes,
-            **log_fields,
-        },
-    )
-    html_url = stored.get("html_url") if isinstance(stored.get("html_url"), str) else ""
-    return build_report(tool_name, target, deltas, repeated, html_url)
 
 
 def check(payload: dict) -> tuple[int, str]:
@@ -1202,42 +842,33 @@ def check(payload: dict) -> tuple[int, str]:
     tool_input = payload.get("tool_input")
     session_id = payload.get("session_id") or ""
 
-    # Only these calls read the session log, which holds whole comment texts.
-    text_write = is_text_write(tool_name, tool_input)
-    if not isinstance(tool_input, dict) or not (text_write or tool_name == REVIEW_WRITE_TOOL):
+    if not is_text_write(tool_name, tool_input):
         return EXIT_CLEAN, ""
 
     entries = read_log(session_id)
-    results = []
-    if text_write:
-        if tool_name == PENDING_COMMENT_TOOL and "body" in sent_texts(tool_input):
-            try:
-                record_pending_comment(session_id, tool_name, tool_input)
-            except Unverifiable as exc:
-                return report_unverified(session_id, entries, tool_name, tool_name, exc)
-            return EXIT_CLEAN, ""
-        results.append(check_text_write(payload, entries))
-    # A review call ends the pending review's records whether or not it carries
-    # text of its own, and a submit compares them.
-    if tool_name == REVIEW_WRITE_TOOL:
-        results.append(verify_pending_comments(session_id, entries, tool_name, tool_input))
-
-    status = max((status for status, _ in results), default=EXIT_CLEAN)
-    return status, "\n".join(message for _, message in results if message)
-
-
-def check_text_write(payload: dict, entries: list) -> tuple[int, str]:
-    """Read back the text one call wrote and compare it with what was sent."""
-    tool_name = payload["tool_name"]
-    tool_input = payload["tool_input"]
-    session_id = payload.get("session_id") or ""
     texts = sent_texts(tool_input)
 
     try:
         target = locate(tool_name, tool_input, payload.get("tool_response"))
         stored = target.stored_object(fetch_stored(target.api_url))
     except Unverifiable as exc:
-        return report_unverified(session_id, entries, tool_name, tool_name, exc)
+        # Once per session per tool: the point is that the gap is visible, not
+        # that it is repeated on every call.
+        if already_reported(entries, "unverified", tool_name):
+            append_log(
+                session_id, {"tool": tool_name, "status": "unverified-repeat", "key": tool_name}
+            )
+            return EXIT_CLEAN, ""
+        append_log(session_id, {"tool": tool_name, "status": "unverified", "key": tool_name})
+        return EXIT_FINDING, (
+            f"GitHub write NOT verified: {tool_name} wrote text and the stored text could "
+            f"not be read back, because {exc}.\n"
+            "  This is not a clean result. Text posted by an agent is sometimes altered in "
+            "storage, silently (issue #909), and this write was not checked. Read it back "
+            "yourself if it carries an at-sign mention, an angle-bracket construct, or "
+            "anything a reader would act on.\n"
+            f"  Reported once per session for {tool_name}."
+        )
 
     deltas = {}
     compared = []
@@ -1265,15 +896,25 @@ def check_text_write(payload: dict, entries: list) -> tuple[int, str]:
         )
 
     if deltas:
-        report = report_finding(
-            session_id,
-            entries,
-            tool_name,
-            target,
-            deltas,
-            stored,
-            {"compared": sorted(compared), "uncompared": sorted(missing)},
+        classes = sorted(
+            {region.classification for regions, _ in deltas.values() for region in regions}
         )
+        key = target.api_url + "|" + ",".join(classes)
+        repeated = already_reported(entries, "finding", key)
+        append_log(
+            session_id,
+            {
+                "tool": tool_name,
+                "status": "finding",
+                "key": key,
+                "url": target.api_url,
+                "classes": classes,
+                "compared": sorted(compared),
+                "uncompared": sorted(missing),
+            },
+        )
+        html_url = stored.get("html_url") if isinstance(stored.get("html_url"), str) else ""
+        report = build_report(tool_name, target, deltas, repeated, html_url)
         return EXIT_FINDING, report + ("\n" + uncompared if uncompared else "")
 
     if missing:

@@ -23,7 +23,7 @@ Each script's header documents its arguments and exit codes.
 | --- | --- | --- |
 | `SessionStart` and `SubagentStart`, every agent | `scripts/scratchpad-rule.sh` | Adds the scratchpad rule (see below) to the session's and each sub-agent's context, naming the agent's subdirectory. |
 | `PostToolUse`, `Agent` | `scripts/post-tool-use-fetch.sh` | Runs `git fetch --prune` in the project's checkout (else the session's cwd) after each sub-agent returns, so the session sees what the sub-agent pushed. Never fails the call. |
-| `PostToolUse`, `mcp__github__.*` | `scripts/post-tool-use-github-readback.sh` | Reads back the text of every GitHub write and reports any difference from what was sent, or that it could not check. An inline comment on a pending review is compared when the session submits the review. `scripts/verify_github_write.py` does the work. |
+| `PostToolUse`, `mcp__github__.*` | `scripts/post-tool-use-github-readback.sh` | Reads back the text of every GitHub write and reports any difference from what was sent, or that it could not check. `scripts/verify_github_write.py` does the work. |
 | `PostToolUse`, `Bash\|Write\|Edit\|NotebookEdit` | `scripts/post-tool-use-scratchpad-isolation.sh` | Warns a worktree sub-agent that reached the shared scratchpad outside its own subdirectory (see below). |
 
 ### Scratchpad files

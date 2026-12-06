@@ -5,8 +5,7 @@
 # "mcp__github__.*".  After every GitHub MCP tool call, the checker fetches the
 # object that was just written and compares the stored text with the text that
 # was sent, so silent alteration is reported at the moment it happens rather
-# than surviving review (issue #909).  An inline comment on a pending review is
-# not stored until the review is submitted, so it is compared then.
+# than surviving review (issue #909).
 #
 # This wrapper carries the never-wedge guarantee; verify_github_write.py beside it
 # carries the thinking.  Exit codes from the checker:
