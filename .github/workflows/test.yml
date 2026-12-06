@@ -20,9 +20,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install Claude Code
-        # npm ci installs the version .github/claude-code pins, checked against
+        # npm ci installs the version tests/claude-code pins, checked against
         # its lock; Dependabot's npm entry proposes its bumps.
-        working-directory: .github/claude-code
+        working-directory: tests/claude-code
         run: |
           npm ci
           echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"

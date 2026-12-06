@@ -39,14 +39,18 @@ updates:
           - "aunger/vcs-automation/*"
 
   # The Claude Code CLI test.yml installs for `claude plugin validate`, pinned
-  # exactly in .github/claude-code/package.json and installed with `npm ci` from
+  # exactly in tests/claude-code/package.json and installed with `npm ci` from
   # the lock beside it. The directory holds nothing else, so this entry proposes
   # only Claude Code; its platform packages move in the same pull request.
+  # It is outside .github/ because GitHub refused every pull request this entry
+  # tried to open while the pin was in .github/claude-code ("The request
+  # contains invalid or unauthorized changes"), as it is reported to for files
+  # under .github/ in any ecosystem but github-actions.
   # Same-day Claude Code bumps are intended, so the cooldown block lifts
   # Dependabot's default three-day delay for it, as the entry above does for
   # vcs-automation's releases.
   - package-ecosystem: "npm"
-    directory: "/.github/claude-code"
+    directory: "/tests/claude-code"
     schedule:
       interval: "weekly"
       day: "monday"
