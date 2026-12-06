@@ -314,14 +314,6 @@ class TestLocate(unittest.TestCase):
                 {"id": 79},
             )
 
-    def test_pending_review_comment_is_unverifiable(self):
-        with self.assertRaises(vgw.Unverifiable):
-            vgw.locate(
-                "mcp__github__add_comment_to_pending_review",
-                {"owner": "o", "repo": "r", "pullNumber": 8, "path": "f", "body": "b"},
-                None,
-            )
-
     def test_unknown_write_tool_is_unverifiable_rather_than_skipped(self):
         with self.assertRaises(vgw.Unverifiable) as caught:
             vgw.locate(

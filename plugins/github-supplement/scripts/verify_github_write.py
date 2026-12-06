@@ -415,22 +415,11 @@ def _locate_review_comment_reply(tool_input: dict, response: dict) -> Target:
     )
 
 
-def _locate_pending_review_comment(tool_input: dict, response: dict) -> Target:
-    """Refuse to locate an inline comment on a pending review.
-
-    check() records the comment's text instead of calling this, and compares
-    it when the review is submitted (record_pending_comment()).
-    """
-    del tool_input, response
-    raise Unverifiable(
-        "a comment on a pending review stores nothing fetchable until the review is "
-        "submitted, so its text cannot be read back at write time"
-    )
-
-
 # Tool name (without the mcp__github__ prefix) to the function that says where
 # the stored object lives.  A tool that carries text and is not in this table
 # is reported as an unverified write rather than skipped silently.
+# add_comment_to_pending_review is the exception: check() records its text to
+# compare once the review is submitted, and never asks where it is stored.
 LOCATORS = {
     "issue_write": _locate_issue_write,
     "add_issue_comment": _locate_issue_comment,
@@ -439,7 +428,6 @@ LOCATORS = {
     "update_pull_request": _locate_update_pull_request,
     "pull_request_review_write": _locate_review_write,
     "add_reply_to_pull_request_comment": _locate_review_comment_reply,
-    "add_comment_to_pending_review": _locate_pending_review_comment,
 }
 
 
