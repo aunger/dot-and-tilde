@@ -35,7 +35,7 @@ payload on stdin and:
   - reports the delta, once, when they differ;
   - reports that it *could not* verify, once per session per tool, when the
     write is real but unreachable (an unrecognized tool, a pending review
-    comment that is not fetchable yet, an API error, a missing token).
+    the read cannot see, an API error, a missing token).
 
 The last one is the point of the whole exercise.  False assurance is the
 expensive failure here: every path where the check cannot run has to say so,
@@ -394,11 +394,101 @@ def _locate_review_comment_reply(tool_input: dict, response: dict) -> Target:
     )
 
 
-def _locate_pending_review_comment(tool_input: dict, response: dict) -> Target:
-    del tool_input, response
+def _pending_review(fetched: object) -> dict:
+    """Return the pending review in a reviews listing.
+
+    GitHub lists a pending review only to its author, and holds at most one per
+    author per pull request.  So a listing that shows none was most likely read
+    as someone else, and that is said rather than guessed around.
+
+    Raises:
+        Unverifiable: when the listing cannot be trusted to contain it.
+    """
+    if not isinstance(fetched, list):
+        raise Unverifiable("the reviews listing did not come back as a list")
+    pending = [
+        review
+        for review in fetched
+        if isinstance(review, dict) and review.get("state") == "PENDING" and review.get("id")
+    ]
+    if pending:
+        return max(pending, key=lambda review: review["id"])
+    if len(fetched) >= REVIEWS_PAGE_SIZE:
+        raise Unverifiable(
+            f"this pull request has at least {REVIEWS_PAGE_SIZE} reviews, so the pending one "
+            "may be on a page this checker did not fetch"
+        )
     raise Unverifiable(
-        "a comment on a pending review stores nothing fetchable until the review is "
-        "submitted, so its text cannot be read back at write time"
+        "the pull request's reviews listing shows no pending review.  GitHub shows a pending "
+        "review only to its author, so this read (as GITHUB_TOKEN's account, or "
+        "unauthenticated when it is unset) may not have been made as the account the GitHub "
+        "MCP server wrote as"
+    )
+
+
+def _comment_just_added(path: str, sent: str):
+    """Return a function that picks the comment just added out of a review's comments.
+
+    The call names no comment id, and a stored comment carries no reference
+    to the call that wrote it, so the comment is picked by what it holds.  A comment on the same
+    path whose text matches is the one, and the call is clean.  Otherwise the
+    comment on that path most like the sent text is compared with it: that is
+    the one just added even when calls made in parallel added others to the
+    same path, as long as the alteration is smaller than what tells two
+    comments apart.
+    """
+
+    def select(fetched: object) -> dict:
+        if not isinstance(fetched, list):
+            raise Unverifiable("the pending review's comments did not come back as a list")
+        candidates = [
+            comment
+            for comment in fetched
+            if isinstance(comment, dict)
+            and comment.get("path") == path
+            and isinstance(comment.get("body"), str)
+        ]
+        wanted = normalize(sent)
+        for comment in candidates:
+            if normalize(comment["body"]) == wanted:
+                return comment
+        if len(fetched) >= REVIEWS_PAGE_SIZE:
+            raise Unverifiable(
+                f"the pending review has at least {REVIEWS_PAGE_SIZE} comments, so the one "
+                "just added may be on a page this checker did not fetch"
+            )
+        if not candidates:
+            raise Unverifiable(f"the pending review carries no comment on {path}")
+        return max(
+            candidates,
+            key=lambda comment: (
+                difflib.SequenceMatcher(None, wanted, normalize(comment["body"])).ratio(),
+                comment.get("id") or 0,
+            ),
+        )
+
+    return select
+
+
+def _locate_pending_review_comment(tool_input: dict, response: dict) -> Target:
+    """Locate a comment just added to the caller's pending review.
+
+    A pending review is readable before it is submitted, but only by its
+    author, and only through the review: the pull request's comments listing
+    omits its comments and fetching one by id answers 404.  The call names no
+    review id, so this one locator reads the reviews listing itself to find
+    the review.
+    """
+    del response
+    repo = _repo(tool_input)
+    number = _require(tool_input.get("pullNumber"), "pull request number")
+    path = _require(tool_input.get("path"), "file path")
+    reviews_url = _reviews_url(repo, number)
+    review = _pending_review(fetch_stored(f"{reviews_url}?per_page={REVIEWS_PAGE_SIZE}"))
+    return Target(
+        f"{reviews_url}/{review['id']}/comments?per_page={REVIEWS_PAGE_SIZE}",
+        f"a comment on {path} in pending review {review['id']} on pull request {repo}#{number}",
+        _comment_just_added(path, _require(tool_input.get("body"), "comment text")),
     )
 
 
