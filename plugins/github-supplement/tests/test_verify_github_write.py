@@ -1308,6 +1308,9 @@ class TestPendingComments(unittest.TestCase):
         self.assertEqual(status, vgw.EXIT_FINDING)
         self.assertIn("NOT verified: 1 inline comment(s)", message)
         self.assertIn("g.py", message)
+        # The record may be a stale one, whose comment did go out, with a
+        # review submitted elsewhere; the advice must not deny that.
+        self.assertIn("earlier review submitted outside this session", message)
 
     def test_a_failed_read_back_of_the_comments_is_not_verified_rather_than_clean(self):
         vgw.check(self.add("sent"))

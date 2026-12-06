@@ -1111,8 +1111,9 @@ def verify_pending_comments(
                 unpaired,
                 f"sent to the pending review on {repo}#{number} have no stored comment on "
                 "the same path in the review just submitted",
-                "Read the submitted review yourself: a comment it does not carry may never "
-                "have been posted.",
+                "Read the submitted review yourself. A comment it does not carry may never "
+                "have been posted, or may have gone out with an earlier review submitted "
+                "outside this session.",
             )
         )
     return (EXIT_FINDING if reports else EXIT_CLEAN), "\n".join(reports)
