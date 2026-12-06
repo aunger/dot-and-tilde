@@ -1269,6 +1269,12 @@ class TestPendingComments(unittest.TestCase):
         self.assertIn("NOT verified", message)
         self.assertIn("could not record that this review ended", message)
 
+    def test_a_read_does_not_read_the_session_log(self):
+        with patch.object(vgw, "read_log") as read_log:
+            status = vgw.check(payload("mcp__github__pull_request_read", {"method": "get"}))
+        self.assertEqual(status, (vgw.EXIT_CLEAN, ""))
+        read_log.assert_not_called()
+
     def test_comments_on_another_pull_request_are_left_for_its_review(self):
         vgw.check(self.add("elsewhere", number=9))
         with patch.object(vgw, "fetch_stored") as fetch:

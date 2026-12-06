@@ -1168,12 +1168,14 @@ def check(payload: dict) -> tuple[int, str]:
     tool_input = payload.get("tool_input")
     session_id = payload.get("session_id") or ""
 
-    if not tool_name.startswith(TOOL_PREFIX) or not isinstance(tool_input, dict):
+    # Only these calls read the session log, which holds whole comment texts.
+    text_write = is_text_write(tool_name, tool_input)
+    if not isinstance(tool_input, dict) or not (text_write or tool_name == REVIEW_WRITE_TOOL):
         return EXIT_CLEAN, ""
 
     entries = read_log(session_id)
     results = []
-    if is_text_write(tool_name, tool_input):
+    if text_write:
         if tool_name == PENDING_COMMENT_TOOL and "body" in sent_texts(tool_input):
             try:
                 record_pending_comment(session_id, tool_name, tool_input)
