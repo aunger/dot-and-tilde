@@ -25,7 +25,8 @@ name: Administrative merge holds
 # separate sets: they track different things (the before-merging items, and
 # the Author and Reviewer round), and one set would let `verified` remove
 # `changes requested` and open the gate. The snooze ladder is a set too, so an
-# issue carries at most one rung, and the `test-failure` prefix keeps
+# issue carries at most one rung, as are the priority labels, so an item
+# carries at most one priority, and the `test-failure` prefix keeps
 # `test-failure` and `test-failure-archive` apart.
 #
 # The tables are shared: propagate-issue-labels.yml and
