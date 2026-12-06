@@ -323,6 +323,11 @@ def _locate_update_pull_request(tool_input: dict, response: dict) -> Target:
 REVIEWS_PAGE_SIZE = 100
 
 
+def _reviews_url(repo: str, number: str) -> str:
+    """Return the API URL of a pull request's reviews, without a query."""
+    return f"{API_ROOT}/repos/{repo}/pulls/{number}/reviews"
+
+
 def _newest_submitted_review(fetched: object) -> dict:
     """Return the most recently submitted review in a reviews listing.
 
@@ -374,7 +379,7 @@ def _locate_review_write(tool_input: dict, response: dict) -> Target:
     repo = _repo(tool_input)
     number = _require(tool_input.get("pullNumber"), "pull request number")
     return Target(
-        f"{API_ROOT}/repos/{repo}/pulls/{number}/reviews?per_page={REVIEWS_PAGE_SIZE}",
+        f"{_reviews_url(repo, number)}?per_page={REVIEWS_PAGE_SIZE}",
         f"the review just submitted on pull request {repo}#{number}",
         _newest_submitted_review,
     )
