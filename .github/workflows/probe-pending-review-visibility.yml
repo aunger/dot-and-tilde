@@ -1,0 +1,25 @@
+name: Probe pending review visibility
+on:
+  push:
+    branches: [claude/fervent-maxwell-6c96fx]
+permissions:
+  pull-requests: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read the pending review as github-actions[bot] and with no token
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          base=https://api.github.com/repos/aunger/dot-and-tilde/pulls/66
+          for who in bot anonymous; do
+            auth=(); [ "$who" = bot ] && auth=(-H "Authorization: Bearer $TOKEN")
+            echo "=== $who"
+            echo "-- list reviews: states and ids"
+            curl -sS "${auth[@]}" -H "Accept: application/vnd.github+json" "$base/reviews?per_page=100" | jq -c '[.[]|{id,state}]'
+            echo "-- get review 6211032451"
+            curl -sS "${auth[@]}" -o /dev/null -w '%{http_code}\n' "$base/reviews/6211032451"
+            echo "-- review 6211032451 comments"
+            curl -sS "${auth[@]}" -w '\n%{http_code}\n' "$base/reviews/6211032451/comments" | tail -c 400
+          done
