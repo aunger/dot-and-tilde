@@ -359,8 +359,8 @@ class TestHookState(unittest.TestCase):
         for command, state, listed in cases:
             self.assertEqual(
                 self.context_of(self.expansion(command, environ=environ)),
-                env_line + " /orch-hooks recorded session s1 as %s, which applies once the"
-                " variable is unset and lasts" % state + LASTS,
+                env_line + " /orch-hooks recorded session s1 as %s, which applies once"
+                " Claude Code runs without the variable and lasts" % state + LASTS,
                 command,
             )
             self.assertEqual(hook_state.listed_sessions(self.state), listed, command)
