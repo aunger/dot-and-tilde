@@ -1,7 +1,7 @@
 ---
 name: orch-hooks
 description: "Disengage or engage the orchestrate plugin's hooks (the dispatch-form check and the Orchestrator guard), both or one, for the rest of this session: the setting lasts until the session ends or /orch-hooks changes it, and a later /orchestrate does not reset it. Usage: /orch-hooks disengage [dispatch | guard], /orch-hooks engage [dispatch | guard], /orch-hooks status (the default with no argument)."
-argument-hint: "[disengage [dispatch | guard] | engage [dispatch | guard] | status]"
+argument-hint: "[dis]engage [dispatch | guard] (no args: status & usage)"
 disable-model-invocation: true
 ---
 
