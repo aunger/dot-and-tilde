@@ -209,6 +209,20 @@ def main_call(tool_name, **tool_input):
 
 
 class TestOrchestratorGuard(unittest.TestCase):
+    # Where an installed plugin lives: under a `.claude` directory that is not the project's.
+    # Fixed here, with the project directory, so that no verdict turns on where the checkout
+    # running the tests lives (an agent worktree is under `.claude/worktrees/`), on the cwd,
+    # or on a CLAUDE_PROJECT_DIR the test run inherits.
+    PLUGIN_ROOT = "/home/u/.claude/plugins/cache/dot-and-tilde/orchestrate/1.0.0"
+
+    def setUp(self):
+        for patcher in (
+            patch.object(orchestrator_guard, "PLUGIN_ROOT", self.PLUGIN_ROOT),
+            patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": "/repo"}),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     def test_edits_are_refused_in_the_main_session(self):
         for tool in ("Edit", "Write", "NotebookEdit"):
             code, message = orchestrator_guard.decide(main_call(tool, file_path="app/Foo.kt"))
@@ -221,27 +235,34 @@ class TestOrchestratorGuard(unittest.TestCase):
         self.assertEqual(orchestrator_guard.decide(payload), (0, ""))
 
     def test_reading_markdown_and_dot_claude_files_is_allowed(self):
-        with patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": "/repo"}):
-            for path in (
-                "AGENTS.md",
-                "/repo/agents/code_edit.md",
-                "/repo/.claude/orchestrate.json",
-                "/repo/.claude/skills/orchestrate/reference/ci-monitor-loop.md",
-                os.path.join(orchestrator_guard.PLUGIN_ROOT, "hooks", "hooks.json"),
-            ):
-                self.assertEqual(
-                    orchestrator_guard.decide(main_call("Read", file_path=path)), (0, ""), path
-                )
+        for path in (
+            "AGENTS.md",
+            "/repo/agents/code_edit.md",
+            "/repo/.claude/orchestrate.json",
+            "/repo/.claude/skills/orchestrate/reference/ci-monitor-loop.md",
+            os.path.join(self.PLUGIN_ROOT, "hooks", "hooks.json"),
+        ):
+            self.assertEqual(
+                orchestrator_guard.decide(main_call("Read", file_path=path)), (0, ""), path
+            )
 
     def test_a_dot_claude_directory_outside_the_project_is_not_readable(self):
-        with patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": "/repo"}):
-            for path in (
-                "/root/.claude/projects/-repo/session/subagents/agent-x.jsonl",
-                "/elsewhere/.claude/settings.json",
-                "/repo/app/.claude/x.json",
-            ):
-                code, _ = orchestrator_guard.decide(main_call("Read", file_path=path))
-                self.assertEqual(code, 2, path)
+        for path in (
+            "/root/.claude/projects/-repo/session/subagents/agent-x.jsonl",
+            "/elsewhere/.claude/settings.json",
+            "/repo/app/.claude/x.json",
+        ):
+            code, _ = orchestrator_guard.decide(main_call("Read", file_path=path))
+            self.assertEqual(code, 2, path)
+
+    def test_a_plugin_root_under_a_worktree_is_not_readable(self):
+        root = "/repo/.claude/worktrees/agent-x/plugins/orchestrate"
+        with patch.object(orchestrator_guard, "PLUGIN_ROOT", root):
+            code, message = orchestrator_guard.decide(
+                main_call("Read", file_path=os.path.join(root, "hooks", "hooks.json"))
+            )
+        self.assertEqual(code, 2)
+        self.assertIn(".claude/worktrees/", message)
 
     def test_without_a_project_dir_the_payload_cwd_stands_in(self):
         env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
@@ -359,8 +380,8 @@ class TestHookState(unittest.TestCase):
         for command, state, listed in cases:
             self.assertEqual(
                 self.context_of(self.expansion(command, environ=environ)),
-                env_line + " /orch-hooks recorded session s1 as %s, which applies once the"
-                " variable is unset and lasts" % state + LASTS,
+                env_line + " /orch-hooks recorded session s1 as %s, which applies once"
+                " Claude Code runs without the variable and lasts" % state + LASTS,
                 command,
             )
             self.assertEqual(hook_state.listed_sessions(self.state), listed, command)
