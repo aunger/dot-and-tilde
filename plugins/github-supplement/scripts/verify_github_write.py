@@ -35,7 +35,7 @@ payload on stdin and:
   - reports the delta, once, when they differ;
   - reports that it *could not* verify, once per session per tool, when the
     write is real but unreachable (an unrecognized tool, a pending review
-    comment that is not fetchable yet, an API error, a missing token).
+    the read cannot see, an API error, a missing token).
 
 The last one is the point of the whole exercise.  False assurance is the
 expensive failure here: every path where the check cannot run has to say so,
@@ -323,6 +323,11 @@ def _locate_update_pull_request(tool_input: dict, response: dict) -> Target:
 REVIEWS_PAGE_SIZE = 100
 
 
+def _reviews_url(repo: str, number: str) -> str:
+    """Return the API URL of a pull request's reviews, without a query."""
+    return f"{API_ROOT}/repos/{repo}/pulls/{number}/reviews"
+
+
 def _newest_submitted_review(fetched: object) -> dict:
     """Return the most recently submitted review in a reviews listing.
 
@@ -356,12 +361,12 @@ def _newest_submitted_review(fetched: object) -> dict:
 
 
 def _locate_review_write(tool_input: dict, response: dict) -> Target:
-    """Locate a review body, which is fetchable only once the review is submitted.
+    """Locate a review body, which is verified on the call that submits the review.
 
     `pull_request_review_write` with method "create" and no `event` opens a
-    *pending* review, and GitHub stores nothing fetchable for it.  With an
-    `event`, the same method submits immediately.  Either way the body is
-    verified on the call that submits it, and not before.
+    *pending* review; with an `event`, the same method submits immediately.
+    A pending review's body is readable by its author, but this checker reads
+    a body back only on the call that submits it.
     """
     del response  # A submitted review's result carries no identifier at all.
     method = tool_input.get("method")
@@ -369,12 +374,12 @@ def _locate_review_write(tool_input: dict, response: dict) -> Target:
     if pending or method not in ("create", "submit_pending"):
         raise Unverifiable(
             f"a review written with method '{method}' and no submit event is pending, and "
-            "stores nothing fetchable until it is submitted"
+            "this checker reads a review body back only once it is submitted"
         )
     repo = _repo(tool_input)
     number = _require(tool_input.get("pullNumber"), "pull request number")
     return Target(
-        f"{API_ROOT}/repos/{repo}/pulls/{number}/reviews?per_page={REVIEWS_PAGE_SIZE}",
+        f"{_reviews_url(repo, number)}?per_page={REVIEWS_PAGE_SIZE}",
         f"the review just submitted on pull request {repo}#{number}",
         _newest_submitted_review,
     )
@@ -389,11 +394,161 @@ def _locate_review_comment_reply(tool_input: dict, response: dict) -> Target:
     )
 
 
-def _locate_pending_review_comment(tool_input: dict, response: dict) -> Target:
-    del tool_input, response
+def _pending_review(fetched: object) -> dict:
+    """Return the pending review in a reviews listing.
+
+    GitHub lists a pending review only to its author, and holds at most one per
+    author per pull request.  So a listing that shows none was most likely read
+    as someone else, and that is said rather than guessed around.
+
+    Raises:
+        Unverifiable: when the listing cannot be trusted to contain it.
+    """
+    if not isinstance(fetched, list):
+        raise Unverifiable("the reviews listing did not come back as a list")
+    pending = [
+        review
+        for review in fetched
+        if isinstance(review, dict) and review.get("state") == "PENDING" and review.get("id")
+    ]
+    if pending:
+        return max(pending, key=lambda review: review["id"])
+    if len(fetched) >= REVIEWS_PAGE_SIZE:
+        raise Unverifiable(
+            f"this pull request has at least {REVIEWS_PAGE_SIZE} reviews, so the pending one "
+            "may be on a page this checker did not fetch"
+        )
     raise Unverifiable(
-        "a comment on a pending review stores nothing fetchable until the review is "
-        "submitted, so its text cannot be read back at write time"
+        "the pull request's reviews listing shows no pending review.  GitHub shows a pending "
+        "review only to its author, so this read (as GITHUB_TOKEN's account, or "
+        "unauthenticated when it is unset) may not have been made as the account the GitHub "
+        "MCP server wrote as"
+    )
+
+
+# Where an inline comment is anchored: the tool's input field, and the field
+# of the stored REST comment that holds the same thing.
+ANCHOR_FIELDS = (
+    ("path", "path"),
+    ("line", "line"),
+    ("side", "side"),
+    ("startLine", "start_line"),
+    ("startSide", "start_side"),
+)
+
+# The least share of text a stored comment must have in common with the sent
+# text to be compared with it when the two are not equal.  Every alteration
+# characterized so far changes a few characters or one construct, which
+# leaves most of the text in place; two different comments usually share far
+# less.
+MIN_SHARED_FRACTION = 0.5
+
+
+def _shared_fraction(sent: str, stored: str) -> float:
+    """Return the share of the two texts that is common to both, from 0 to 1.
+
+    It is difflib's ratio in effect, computed on the differing middles only, as
+    diff_regions() does, so that a long body costs no more than its damage.
+    Middles too long to diff finely count as sharing nothing.
+    """
+    total = len(sent) + len(stored)
+    if not total:
+        return 1.0
+    _, sent_middle, stored_middle = _trim_common(sent, stored)
+    common = len(sent) - len(sent_middle)
+    if sent_middle and max(len(sent_middle), len(stored_middle)) <= MAX_FINE_DIFF_CHARS:
+        matcher = difflib.SequenceMatcher(None, sent_middle, stored_middle, autojunk=False)
+        common += sum(block.size for block in matcher.get_matching_blocks())
+    return 2 * common / total
+
+
+def _on_anchor(comment: dict, tool_input: dict) -> bool:
+    """Return True unless *comment* is anchored somewhere the call did not write to.
+
+    A field missing on either side is not compared, so a stored comment that
+    leaves a field out, as a comment on a whole file has no line, is still
+    considered.
+    """
+    for input_field, stored_field in ANCHOR_FIELDS:
+        sent, stored = tool_input.get(input_field), comment.get(stored_field)
+        if sent is not None and stored is not None and str(sent) != str(stored):
+            return False
+    return True
+
+
+def _comment_just_added(tool_input: dict, sent: str):
+    """Return a function that picks the comment just added out of a review's comments.
+
+    The call names no comment id, and a stored comment carries no reference
+    to the call that wrote it, so the comment is picked by where it is
+    anchored and what it holds.  A comment on the same anchor whose text
+    matches is the one, and the call is clean.  Otherwise the comment on that
+    anchor most like the sent text is compared with it, provided they share
+    at least MIN_SHARED_FRACTION of their text.
+
+    That floor is what keeps another comment from being reported as this one
+    altered.  The comment just added can be missing from the listing while
+    others on its anchor are present: a listing that lags answers 200 without
+    the new entry, and a read made as another account finds that account's
+    own pending review.  Either way no comment sharing most of the sent text
+    is found, and the call is reported as not verified.
+    """
+    path = tool_input.get("path")
+
+    def select(fetched: object) -> dict:
+        if not isinstance(fetched, list):
+            raise Unverifiable("the pending review's comments did not come back as a list")
+        candidates = [
+            comment
+            for comment in fetched
+            if isinstance(comment, dict)
+            and isinstance(comment.get("body"), str)
+            and _on_anchor(comment, tool_input)
+        ]
+        wanted = normalize(sent)
+        for comment in candidates:
+            if normalize(comment["body"]) == wanted:
+                return comment
+        if len(fetched) >= REVIEWS_PAGE_SIZE:
+            raise Unverifiable(
+                f"the pending review has at least {REVIEWS_PAGE_SIZE} comments, so the one "
+                "just added may be on a page this checker did not fetch"
+            )
+        scored = [
+            (_shared_fraction(wanted, normalize(comment["body"])), comment.get("id") or 0, comment)
+            for comment in candidates
+        ]
+        best = max(scored, key=lambda entry: entry[:2], default=None)
+        if best is None or best[0] < MIN_SHARED_FRACTION:
+            raise Unverifiable(
+                f"no comment on {path} where the call anchored it, in the pending review read, "
+                "matches the text sent or shares most of it.  The comment may not be listed "
+                "yet, or that pending review may not be the one written to"
+            )
+        return best[2]
+
+    return select
+
+
+def _locate_pending_review_comment(tool_input: dict, response: dict) -> Target:
+    """Locate a comment just added to the caller's pending review.
+
+    A pending review is readable before it is submitted, but only by its
+    author, and only through the review: the pull request's comments listing
+    omits its comments and fetching one by id answers 404.  The call names no
+    review id, so this one locator reads the reviews listing itself to find
+    the review.
+    """
+    del response
+    repo = _repo(tool_input)
+    number = _require(tool_input.get("pullNumber"), "pull request number")
+    path = _require(tool_input.get("path"), "file path")
+    reviews_url = _reviews_url(repo, number)
+    review = _pending_review(fetch_stored(f"{reviews_url}?per_page={REVIEWS_PAGE_SIZE}"))
+    return Target(
+        f"{reviews_url}/{review['id']}/comments?per_page={REVIEWS_PAGE_SIZE}",
+        f"a comment on {path} in pending review {review['id']} on pull request {repo}#{number}",
+        _comment_just_added(tool_input, _require(tool_input.get("body"), "comment text")),
     )
 
 

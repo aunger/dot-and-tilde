@@ -181,8 +181,8 @@ def _change_line(state, session_id, hook, environ):
     if hook is not None:
         what = "the %s hook of %s" % (hook, what)
     return (
-        "%s. /orch-hooks recorded %s as %s, which applies once the variable"
-        " is unset and lasts %s" % (ENV_LINE, what, state, LASTS)
+        "%s. /orch-hooks recorded %s as %s, which applies once Claude Code"
+        " runs without the variable and lasts %s" % (ENV_LINE, what, state, LASTS)
     )
 
 
