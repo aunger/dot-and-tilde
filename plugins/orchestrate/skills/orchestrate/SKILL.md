@@ -66,7 +66,7 @@ Once `/orchestrate` has run, a guard checks the main session's tool calls for th
 - `SendMessage` must be the dispatch form, and so must an Agent call to one of this plugin's agents (that check applies in every session).
 
 The GitHub MCP tools are not checked: reading no diff, description, comment or check-run of the issue or PR is a rule you keep, not one a hook keeps for you.
-Only the user can switch the hooks off, with `/orch-hooks disengage`.
+Only the user can switch the hooks off: `/orch-hooks disengage guard` switches off the guard alone, and a bare `/orch-hooks disengage` switches off the dispatch-form check as well.
 
 ### Orchestrator may not
 
@@ -271,4 +271,4 @@ When the cycle is complete, or you are escalating and stepping out of the Orches
 | `orchestrating` |
 
 A merge-gate check that the project runs stays red until this label is gone; that is the design.
-Orchestrator mode's hooks stay registered for the rest of the session; start a new session for other work, or have the user run `/orch-hooks disengage` to switch them off for this one.
+Orchestrator mode's guard stays registered for the rest of the session; start a new session for other work, or have the user run `/orch-hooks disengage guard` to switch it off for this one.
