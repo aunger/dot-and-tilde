@@ -418,7 +418,7 @@ class TestHookState(unittest.TestCase):
             hook_state.status(None, self.state, environ={}),
             (
                 "orchestrate hooks engaged unless a session is listed in %s;"
-                " a listed session stays disengaged" % self.state
+                " a listed session stays disengaged for the hooks listed" % self.state
             )
             + LASTS,
         )

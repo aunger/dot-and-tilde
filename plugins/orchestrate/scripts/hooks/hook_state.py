@@ -49,9 +49,10 @@ A second switch needs no skill: the environment variable
 ORCHESTRATE_HOOKS_DISENGAGED, set to anything but an empty string, "0" or
 "false", disengages both hooks for every session whose Claude Code process
 has it; it names no hook. A command the model runs cannot set it for the
-hooks, which inherit Claude Code's environment, not the shell's. While it is set, /orch-hooks
-still records a disengage or engage, but every line it reports leads with
-the variable, which governs until Claude Code runs without it.
+hooks, which inherit Claude Code's environment, not the shell's. While it is
+set, /orch-hooks still records a disengage or engage, but every line it
+reports leads with the variable, which governs until Claude Code runs
+without it.
 
 Standard library only. The hooks import hook_disengaged() from here.
 """
@@ -198,7 +199,7 @@ def status(session_id, state_file=None, environ=None):
     if not session_id:
         return (
             "orchestrate hooks engaged unless a session is listed in %s; a listed session"
-            " stays disengaged %s" % (_state_file(state_file), LASTS)
+            " stays disengaged for the hooks listed %s" % (_state_file(state_file), LASTS)
         )
     off = read_state(state_file).get(session_id, set())
     each = ", ".join("%s %s" % (hook, "disengaged" if hook in off else "engaged") for hook in HOOKS)
