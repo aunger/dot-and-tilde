@@ -93,10 +93,10 @@ BASH_ALLOWED_FORMS = (
 )
 
 MODE_NOTE = (
-    "This session is in Orchestrator mode (/orchestrate); its hooks stay registered until the "
+    "This session is in Orchestrator mode (/orchestrate); its guard stays registered until the "
     "session ends. The Orchestrator dispatches a Programmer for any change to the tree and a "
     "Reviewer for any judgement of it; it does neither itself. For other work, start a new "
-    "session, or have the user run /orch-hooks disengage."
+    "session, or have the user run /orch-hooks disengage guard."
 )
 
 
