@@ -141,8 +141,8 @@ def _change_line(state, session_id, environ):
     if not env_disengaged(environ):
         return _session_line(state, session_id)
     return (
-        "%s. /orch-hooks recorded session %s as %s, which applies once the variable"
-        " is unset and lasts %s" % (ENV_LINE, session_id, state, LASTS)
+        "%s. /orch-hooks recorded session %s as %s, which applies once Claude Code"
+        " runs without the variable and lasts %s" % (ENV_LINE, session_id, state, LASTS)
     )
 
 
