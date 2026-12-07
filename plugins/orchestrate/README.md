@@ -74,7 +74,7 @@ Keys beginning with `_` are comments.
 | `repository`                  | yes      | Orchestrator, agents, Monitor | `OWNER/REPO`. The Orchestrator passes it to the Monitor as `--repo`.                                                                                                                                                        |
 | `named_checks`                | yes      | Orchestrator                  | The CI check names the cycle drives to green. A check is green when its conclusion is `success`, `neutral`, or `skipped`. Keep a merge gate that is red by design off this list.                                            |
 | `verification_plan_marker`    | no       | Planner, Verifier             | One HTML comment that is the whole first line of the verification-plan comment, and how later runs find it. Default `<!-- orchestrate-verification-plan -->`. Keep a project's historical marker so old comments are found. |
-| `default_model`               | no       | Orchestrator                  | The model for every role unless the user or a `c-a-<model>` / `c-r-<model>` label says otherwise. Default `opus`.                                                                                                           |
+| `default_model`               | no       | Orchestrator                  | The model for every role unless the user or a `model-author-<model>` / `model-reviewer-<model>` label says otherwise. Default `opus`.                                                                                       |
 | `max_rounds`                  | no       | Orchestrator                  | Programmer / Reviewer rounds before the cycle stops and escalates. Default `4`.                                                                                                                                             |
 | `ignored_check_regex`         | no       | Monitor, Reviewer             | Check names left out of the Monitor's verdict (a merge gate). Regex.                                                                                                                                                        |
 | `artifact_name_regex`         | no       | Monitor                       | Which run artifacts carry per-test markers. Regex.                                                                                                                                                                          |
@@ -109,16 +109,24 @@ gallery-button-for-pixel-camera's `scripts/test_orchestrate_config.py` runs the 
 
 The protocol uses these labels, which the project must have:
 
-| Label                 | Meaning                                                                                                            |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `orchestrate`         | A human marks an issue or PR ready for the cycle. Replaced by `orchestrating` at launch.                           |
-| `orchestrating`       | On the issue and the PR for the whole cycle; removed when the Orchestrator concludes. A merge gate may hold on it. |
-| `changes requested`   | An Author round is owed (after a `Changes requested` review, a failed named check, or a failed verification).      |
-| `changes done`        | The Author returned; removed when the Reviewer returns.                                                            |
-| `verification needed` | Before-merging items are open.                                                                                     |
-| `verified`            | Every before-merging item is confirmed, or there were none.                                                        |
-| `c-a-<model>`         | Run the Author on `<model>`.                                                                                       |
-| `c-r-<model>`         | Run the Reviewer on `<model>`.                                                                                     |
+| Label                     | Meaning                                                                                                            |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `orchestrate`             | A human marks an issue or PR ready for the cycle. Replaced by `orchestrating` at launch.                           |
+| `orchestrating`           | On the issue and the PR for the whole cycle; removed when the Orchestrator concludes. A merge gate may hold on it. |
+| `changes requested`       | An Author round is owed (after a `Changes requested` review, a failed named check, or a failed verification).      |
+| `changes done`            | The Author returned; removed when the Reviewer returns.                                                            |
+| `verification needed`     | Before-merging items are open.                                                                                     |
+| `verified`                | Every before-merging item is confirmed, or there were none.                                                        |
+| `model-author-<model>`    | Run the Author on `<model>`.                                                                                       |
+| `model-reviewer-<model>`  | Run the Reviewer on `<model>`.                                                                                     |
+| `effort-author-<level>`   | Run the Author at effort `<level>`: `low`, `medium`, `high`, `xhigh` or `max`.                                     |
+| `effort-reviewer-<level>` | Run the Reviewer at effort `<level>`.                                                                              |
+
+The last four rows are label families, and a project creates only the members it uses.
+A role's model and its effort are separate labels, set independently.
+A model or effort the user names at launch wins over the label; with neither a choice nor a label, the role runs on `default_model`, at the effort Claude Code gives a sub-agent when none is set (the skill's "Model and effort selection").
+Neither is checked against the other; Claude's [effort documentation](https://platform.claude.com/docs/en/build-with-claude/effort) says which levels each model supports.
+Each of the four prefixes is a mutually exclusive group (the merge gate's `exclusive-prefixes`, below), so a work item carries at most one label of each.
 
 Transitions are applied with github-supplement's `update_gh_labels.sh`, never with a tool that replaces the whole label set.
 
@@ -130,7 +138,7 @@ It fails, holding the merge through a required check named after its job, while 
 Its README's section [The merge gate and orchestrate's labels](https://github.com/aunger/vcs-automation#the-merge-gate-and-orchestrates-labels) gives the wiring:
 
 - the job that runs it, with `enforce-mutually-exclusive-labels` before it in the same job;
-- the exclusive sets that keep the protocol's paired labels apart;
+- the exclusive sets that keep the protocol's paired labels apart, and the exclusive prefixes `model-author-`, `model-reviewer-`, `effort-author-` and `effort-reviewer-`;
 - `propagate-issue-labels`' `excluded-labels`, which stops an issue's protocol labels being copied onto its pull request, since the two carry them separately;
 - and `wake-snoozed-issues`' `remove-on-wake`, which takes them off a woken issue so it does not resume mid-cycle.
 

@@ -60,4 +60,4 @@ jobs:
               ["snooze 3 days", "snooze 7 days", "snooze 14 days", "snooze 30 days", "snooze 90 days", "snooze 180 days"]
             ]
           exclusive-prefixes: |
-            ["c-a-", "c-r-", "test-failure"]
+            ["model-author-", "model-reviewer-", "effort-author-", "effort-reviewer-", "test-failure"]
