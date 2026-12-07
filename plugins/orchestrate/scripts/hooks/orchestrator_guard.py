@@ -15,7 +15,8 @@ non-negotiable rules from that skill:
 - Read is refused except for a Markdown file, or a file under the project's
   `.claude/` (the project configuration) or this plugin's directory (its
   reference files); a path under `.claude/worktrees/`, where the sub-agents'
-  checkouts live, is refused whatever it is, and so is a `.claude` directory
+  checkouts live, is refused whatever it is, whether it is there as written or
+  once its dot segments and symlinks are resolved, and so is a `.claude` directory
   outside the project, such as ~/.claude/projects/ with its transcripts. The Orchestrator reads project instructions, not
   source.
 - Grep is refused unless it searches a path Read would allow, or only
@@ -101,12 +102,26 @@ MODE_NOTE = (
 
 
 def _in_worktree(path):
-    """Return True when `path` runs through `.claude/worktrees/`."""
-    parts = path.replace("\\", "/").split("/")
-    return any(
-        parts[index] == ".claude" and parts[index + 1] == "worktrees"
-        for index in range(len(parts) - 1)
-    )
+    """Return True when `path`, as written or as resolved, runs through `.claude/worktrees/`.
+
+    Both forms have their dot segments removed, so `.claude/./worktrees` and
+    `.claude/x/../worktrees` count. The written form catches a
+    `.claude/worktrees` that is itself a symlink to elsewhere; the resolved
+    form, which `_within` also uses, catches a symlink into a worktree. A path
+    that cannot be resolved counts, so that it is refused.
+    """
+    try:
+        forms = (os.path.normpath(path), os.path.realpath(path))
+    except ValueError:
+        return True
+    for form in forms:
+        parts = form.replace("\\", "/").split("/")
+        if any(
+            parts[index] == ".claude" and parts[index + 1] == "worktrees"
+            for index in range(len(parts) - 1)
+        ):
+            return True
+    return False
 
 
 def _within(path, directory):
