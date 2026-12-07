@@ -121,7 +121,8 @@ The protocol uses these labels, which the project must have:
 | `effort-reviewer-<level>` | Run the Reviewer at effort `<level>`.                                                                              |
 
 The last four rows are label families, and a project creates only the members it uses.
-A role's model and its effort are separate labels, set independently: without a model label the role runs on `default_model`, and without an effort label at the effort Claude Code gives a sub-agent when none is set, unless the user named one at launch (the skill's "Model and effort selection").
+A role's model and its effort are separate labels, set independently.
+A model or effort the user names at launch wins over the label; with neither a choice nor a label, the role runs on `default_model`, at the effort Claude Code gives a sub-agent when none is set (the skill's "Model and effort selection").
 Neither is checked against the other; Claude's [effort documentation](https://platform.claude.com/docs/en/build-with-claude/effort) says which levels each model supports.
 Each of the four prefixes is a mutually exclusive group (the merge gate's `exclusive-prefixes`, below), so a work item carries at most one label of each.
 

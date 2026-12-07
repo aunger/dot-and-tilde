@@ -121,7 +121,7 @@ The effort, passed as the Agent tool's `effort`:
 3. **Default**: omit `effort`, and the agent runs at the effort Claude Code gives it when none is set.
 
 A level is one of `low`, `medium`, `high`, `xhigh` and `max`.
-Pass the level as named, whichever model the role runs on: the plugin does not check the pair.
+Pass the level as named, whichever model the role runs on: the plugin does not check the pair, and Claude Code lowers a level the model does not support.
 Which levels each model supports is in Claude's [effort documentation](https://platform.claude.com/docs/en/build-with-claude/effort).
 
 ### Resuming
