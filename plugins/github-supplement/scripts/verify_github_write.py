@@ -426,6 +426,21 @@ def _pending_review(fetched: object) -> dict:
     )
 
 
+def _find_pending_review(repo: str, number: str) -> tuple[str, dict]:
+    """Read a pull request's reviews listing and return its pending review.
+
+    A call that writes to a pending review names no review id, so the review
+    is found by reading the listing.  Returns the review's API URL, without a
+    query, and the review as listed.
+
+    Raises:
+        Unverifiable: as _pending_review() does, or when the read fails.
+    """
+    reviews_url = _reviews_url(repo, number)
+    review = _pending_review(fetch_stored(f"{reviews_url}?per_page={REVIEWS_PAGE_SIZE}"))
+    return f"{reviews_url}/{review['id']}", review
+
+
 # Where an inline comment is anchored: the tool's input field, and the field
 # of the stored REST comment that holds the same thing.
 ANCHOR_FIELDS = (
@@ -543,10 +558,9 @@ def _locate_pending_review_comment(tool_input: dict, response: dict) -> Target:
     repo = _repo(tool_input)
     number = _require(tool_input.get("pullNumber"), "pull request number")
     path = _require(tool_input.get("path"), "file path")
-    reviews_url = _reviews_url(repo, number)
-    review = _pending_review(fetch_stored(f"{reviews_url}?per_page={REVIEWS_PAGE_SIZE}"))
+    review_url, review = _find_pending_review(repo, number)
     return Target(
-        f"{reviews_url}/{review['id']}/comments?per_page={REVIEWS_PAGE_SIZE}",
+        f"{review_url}/comments?per_page={REVIEWS_PAGE_SIZE}",
         f"a comment on {path} in pending review {review['id']} on pull request {repo}#{number}",
         _comment_just_added(tool_input, _require(tool_input.get("body"), "comment text")),
     )
