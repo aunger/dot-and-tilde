@@ -26,6 +26,19 @@ import protect_state  # noqa: E402
 # How long an /orch-hooks setting lasts, as every result line states it.
 # Spelled out rather than imported, so the test pins the wording users see.
 LASTS = " until the session ends or /orch-hooks changes it, even across a later /orchestrate"
+# Every hook /orch-hooks can name, as the state file spells them.
+BOTH = ("dispatch", "guard")
+USAGE = (
+    "Usage: /orch-hooks disengage [hook] | engage [hook] | status,"
+    " where hook is dispatch or guard (both when omitted)"
+)
+
+
+def status_line(session_id, dispatch, guard):
+    """The status line for a session, given each hook's state."""
+    each = "dispatch %s, guard %s" % (dispatch, guard)
+    return "orchestrate hooks for session %s: %s, each%s" % (session_id, each, LASTS)
+
 
 FORM = (
     "Repository: aunger/gallery-button-for-pixel-camera\n"
@@ -317,42 +330,83 @@ class TestHookState(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def hooks_off(self, session_id, environ=None):
+        """Return the hooks disengaged for a session, in hook_state.HOOKS order."""
+        return tuple(
+            hook
+            for hook in hook_state.HOOKS
+            if hook_state.hook_disengaged(hook, session_id, self.state, environ or {})
+        )
+
     def test_fresh_state_is_engaged(self):
-        self.assertFalse(hook_state.hooks_disengaged("s1", self.state, environ={}))
-        self.assertFalse(hook_state.hooks_disengaged(None, self.state, environ={}))
+        self.assertEqual(self.hooks_off("s1"), ())
+        self.assertEqual(self.hooks_off(None), ())
 
     def test_disengage_then_engage_one_session(self):
         hook_state.disengage("s1", self.state)
-        self.assertTrue(hook_state.hooks_disengaged("s1", self.state, environ={}))
-        self.assertFalse(hook_state.hooks_disengaged("s2", self.state, environ={}))
+        self.assertEqual(self.hooks_off("s1"), BOTH)
+        self.assertEqual(self.hooks_off("s2"), ())
         hook_state.disengage("s1", self.state)
-        self.assertEqual(hook_state.listed_sessions(self.state), ["s1"])
+        self.assertEqual(list(hook_state.read_state(self.state)), ["s1"])
         hook_state.engage("s1", self.state)
-        self.assertFalse(hook_state.hooks_disengaged("s1", self.state, environ={}))
-        self.assertEqual(hook_state.listed_sessions(self.state), [])
+        self.assertEqual(self.hooks_off("s1"), ())
+        self.assertEqual(list(hook_state.read_state(self.state)), [])
+
+    def write_file(self, text):
+        os.makedirs(os.path.dirname(self.state), exist_ok=True)
+        with open(self.state, "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def read_file(self):
+        with open(self.state, encoding="utf-8") as handle:
+            return handle.read()
+
+    def test_a_file_of_bare_ids_still_disengages_both_hooks(self):
+        # The format every earlier version wrote: one session id per line.
+        self.write_file("s1\n  s2  \n\ns1\n")
+        self.assertEqual(self.hooks_off("s1"), BOTH)
+        self.assertEqual(self.hooks_off("s2"), BOTH)
+        self.assertEqual(self.hooks_off("s3"), ())
+
+    def test_a_line_naming_a_hook_disengages_that_hook_alone(self):
+        self.write_file("s1 guard\ns2 dispatch\ns3 dispatch\ns3 guard\n")
+        self.assertEqual(self.hooks_off("s1"), ("guard",))
+        self.assertEqual(self.hooks_off("s2"), ("dispatch",))
+        self.assertEqual(self.hooks_off("s3"), BOTH)
+
+    def test_lines_this_version_cannot_read_are_skipped(self):
+        self.write_file("s1 other\ns2 guard extra\ns3 guard\n")
+        self.assertEqual(self.hooks_off("s1"), ())
+        self.assertEqual(self.hooks_off("s2"), ())
+        self.assertEqual(self.hooks_off("s3"), ("guard",))
+
+    def test_the_writer_keeps_a_session_with_both_hooks_off_as_a_bare_id(self):
+        hook_state.write_state(
+            {"s1": {"guard"}, "s2": set(BOTH), "s3": {"dispatch"}, "s4": set()}, self.state
+        )
+        self.assertEqual(self.read_file(), "s1 guard\ns2\ns3 dispatch\n")
 
     def test_environment_variable_disengages_every_session(self):
         for value in ("1", "yes", "disengaged"):
-            self.assertTrue(
-                hook_state.hooks_disengaged("s1", self.state, {hook_state.ENV_VAR: value}), value
-            )
-            self.assertTrue(
-                hook_state.hooks_disengaged(None, self.state, {hook_state.ENV_VAR: value}), value
-            )
+            self.assertEqual(self.hooks_off("s1", {hook_state.ENV_VAR: value}), BOTH, value)
+            self.assertEqual(self.hooks_off(None, {hook_state.ENV_VAR: value}), BOTH, value)
         for value in ("", "0", "false", "False"):
-            self.assertFalse(
-                hook_state.hooks_disengaged("s1", self.state, {hook_state.ENV_VAR: value}), value
-            )
+            self.assertEqual(self.hooks_off("s1", {hook_state.ENV_VAR: value}), (), value)
 
     def test_status_lines(self):
         self.assertEqual(
             hook_state.status("s1", self.state, environ={}),
-            "orchestrate hooks engaged for session s1" + LASTS,
+            status_line("s1", "engaged", "engaged"),
+        )
+        hook_state.disengage("s1", self.state, hook="guard")
+        self.assertEqual(
+            hook_state.status("s1", self.state, environ={}),
+            status_line("s1", "engaged", "disengaged"),
         )
         hook_state.disengage("s1", self.state)
         self.assertEqual(
             hook_state.status("s1", self.state, environ={}),
-            "orchestrate hooks disengaged for session s1" + LASTS,
+            status_line("s1", "disengaged", "disengaged"),
         )
         self.assertEqual(
             hook_state.status("s1", self.state, {hook_state.ENV_VAR: "1"}),
@@ -364,7 +418,7 @@ class TestHookState(unittest.TestCase):
             hook_state.status(None, self.state, environ={}),
             (
                 "orchestrate hooks engaged unless a session is listed in %s;"
-                " a listed session stays disengaged" % self.state
+                " a listed session stays disengaged for the hooks listed" % self.state
             )
             + LASTS,
         )
@@ -384,8 +438,8 @@ class TestHookState(unittest.TestCase):
                 " Claude Code runs without the variable and lasts" % state + LASTS,
                 command,
             )
-            self.assertEqual(hook_state.listed_sessions(self.state), listed, command)
-            self.assertTrue(hook_state.hooks_disengaged("s1", self.state, environ), command)
+            self.assertEqual(list(hook_state.read_state(self.state)), listed, command)
+            self.assertEqual(self.hooks_off("s1", environ), BOTH, command)
 
     def expansion(
         self, command_args, command_name="orchestrate:orch-hooks", session_id="s1", environ=None
@@ -408,16 +462,60 @@ class TestHookState(unittest.TestCase):
             self.context_of(self.expansion("disengage")),
             "orch-hooks result: orchestrate hooks disengaged for session s1" + LASTS,
         )
-        self.assertTrue(hook_state.hooks_disengaged("s1", self.state, environ={}))
+        self.assertEqual(self.hooks_off("s1"), BOTH)
         self.assertEqual(
             self.context_of(self.expansion("status")),
-            "orch-hooks result: orchestrate hooks disengaged for session s1" + LASTS,
+            "orch-hooks result: " + status_line("s1", "disengaged", "disengaged"),
         )
         self.assertEqual(
             self.context_of(self.expansion(" engage ")),
             "orch-hooks result: orchestrate hooks engaged for session s1" + LASTS,
         )
-        self.assertFalse(hook_state.hooks_disengaged("s1", self.state, environ={}))
+        self.assertEqual(self.hooks_off("s1"), ())
+
+    def test_disengage_and_engage_can_name_one_hook(self):
+        self.assertEqual(
+            self.context_of(self.expansion("disengage guard")),
+            "orch-hooks result: orchestrate guard hook disengaged for session s1" + LASTS,
+        )
+        self.assertEqual(self.hooks_off("s1"), ("guard",))
+        self.assertEqual(self.read_file(), "s1 guard\n")
+        self.assertEqual(
+            self.context_of(self.expansion("disengage dispatch")),
+            "orch-hooks result: orchestrate dispatch hook disengaged for session s1" + LASTS,
+        )
+        self.assertEqual(self.hooks_off("s1"), BOTH)
+        self.assertEqual(self.read_file(), "s1\n")
+        self.assertEqual(
+            self.context_of(self.expansion("engage dispatch")),
+            "orch-hooks result: orchestrate dispatch hook engaged for session s1" + LASTS,
+        )
+        self.assertEqual(self.hooks_off("s1"), ("guard",))
+        self.assertEqual(
+            self.context_of(self.expansion("status")),
+            "orch-hooks result: " + status_line("s1", "engaged", "disengaged"),
+        )
+        self.expansion("engage guard")
+        self.assertEqual(self.hooks_off("s1"), ())
+        self.assertEqual(self.read_file(), "")
+
+    def test_engaging_one_hook_of_a_bare_listed_session_leaves_the_other_off(self):
+        self.write_file("s1\ns2\n")
+        self.expansion("engage guard")
+        self.assertEqual(self.hooks_off("s1"), ("dispatch",))
+        self.assertEqual(self.hooks_off("s2"), BOTH)
+        self.assertEqual(self.read_file(), "s1 dispatch\ns2\n")
+
+    def test_a_hook_change_under_the_variable_names_the_hook(self):
+        self.assertEqual(
+            self.context_of(self.expansion("disengage guard", environ={hook_state.ENV_VAR: "1"})),
+            "orch-hooks result: orchestrate hooks disengaged for every session by"
+            " ORCHESTRATE_HOOKS_DISENGAGED while Claude Code's environment sets it;"
+            " /orch-hooks and /orchestrate do not change it. /orch-hooks recorded the guard"
+            " hook of session s1 as disengaged, which applies once Claude Code runs without"
+            " the variable and lasts" + LASTS,
+        )
+        self.assertEqual(self.hooks_off("s1"), ("guard",))
 
     def test_the_bare_command_name_counts_too(self):
         self.assertIn("disengaged", self.context_of(self.expansion("disengage", "orch-hooks")))
@@ -425,43 +523,41 @@ class TestHookState(unittest.TestCase):
     def test_other_commands_are_left_alone(self):
         for name in ("orchestrate:orchestrate", "orchestrate", "other:orch-hooks-x", "", None):
             self.assertIsNone(self.expansion("disengage", name), name)
-        self.assertEqual(hook_state.listed_sessions(self.state), [])
+        self.assertEqual(list(hook_state.read_state(self.state)), [])
 
     def test_no_arguments_report_status_and_usage_and_change_nothing(self):
         for args in ("", "  ", None):
             self.assertEqual(
                 self.context_of(self.expansion(args)),
-                "orch-hooks result: orchestrate hooks engaged for session s1" + LASTS + "."
-                " Usage: /orch-hooks disengage | engage | status",
+                "orch-hooks result: " + status_line("s1", "engaged", "engaged") + ". " + USAGE,
                 args,
             )
-        self.assertEqual(hook_state.listed_sessions(self.state), [])
+        self.assertEqual(list(hook_state.read_state(self.state)), [])
         hook_state.disengage("s1", self.state)
         self.assertEqual(
             self.context_of(self.expansion(None)),
-            "orch-hooks result: orchestrate hooks disengaged for session s1" + LASTS + "."
-            " Usage: /orch-hooks disengage | engage | status",
+            "orch-hooks result: " + status_line("s1", "disengaged", "disengaged") + ". " + USAGE,
         )
-        self.assertEqual(hook_state.listed_sessions(self.state), ["s1"])
+        self.assertEqual(list(hook_state.read_state(self.state)), ["s1"])
 
     def test_no_arguments_without_a_session_id_block(self):
         self.assertEqual(self.expansion("", session_id="")["decision"], "block")
 
     def test_bad_arguments_block_the_expansion_and_change_nothing(self):
-        for args in ("off", "disengage now"):
+        bad = ("off", "disengage now", "guard", "status guard", "engage guard dispatch")
+        for args in bad:
             output = self.expansion(args)
             self.assertEqual(output["decision"], "block", args)
             self.assertEqual(
                 output["reason"],
-                "Usage: /orch-hooks disengage | engage | status."
-                " A disengage or engage lasts" + LASTS + ".",
+                USAGE + ". A disengage or engage lasts" + LASTS + ".",
                 args,
             )
-        self.assertEqual(hook_state.listed_sessions(self.state), [])
+        self.assertEqual(list(hook_state.read_state(self.state)), [])
 
     def test_no_session_id_blocks(self):
         self.assertEqual(self.expansion("disengage", session_id="")["decision"], "block")
-        self.assertEqual(hook_state.listed_sessions(self.state), [])
+        self.assertEqual(list(hook_state.read_state(self.state)), [])
 
     def test_the_script_has_no_command_line_that_changes_state(self):
         completed = subprocess.run(
@@ -510,6 +606,20 @@ class TestHookState(unittest.TestCase):
             self.assertEqual(orchestrator_guard.decide(edit), (0, ""))
             edit["session_id"] = "s2"
             self.assertEqual(orchestrator_guard.decide(edit)[0], 2)
+
+    def test_each_hook_reads_its_own_line(self):
+        self.write_file("s1 guard\ns2 dispatch\n")
+        with (
+            patch.object(hook_state, "STATE_FILE", self.state),
+            patch.dict(os.environ, {}, clear=False),
+        ):
+            os.environ.pop(hook_state.ENV_VAR, None)
+            bad_dispatch = agent_call("orchestrate:programmer", "Fix the bug.")
+            edit = main_call("Edit", file_path="app/Foo.kt")
+            for session, dispatch_code, edit_code in (("s1", 2, 0), ("s2", 0, 2)):
+                bad_dispatch["session_id"] = edit["session_id"] = session
+                self.assertEqual(check_dispatch.decide(bad_dispatch)[0], dispatch_code, session)
+                self.assertEqual(orchestrator_guard.decide(edit)[0], edit_code, session)
 
     def test_the_hooks_read_the_state_file_under_the_plugin_root(self):
         # The guard is a skill hook, whose process Claude Code gives no
