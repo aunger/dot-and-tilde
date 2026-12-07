@@ -100,8 +100,9 @@ MODE_NOTE = (
 )
 
 
-def _in_worktree(parts):
-    """Return True when a path's parts run through `.claude/worktrees/`."""
+def _in_worktree(path):
+    """Return True when `path` runs through `.claude/worktrees/`."""
+    parts = path.replace("\\", "/").split("/")
     return any(
         parts[index] == ".claude" and parts[index + 1] == "worktrees"
         for index in range(len(parts) - 1)
@@ -137,10 +138,9 @@ def read_allowed(path, project=None):
     """
     if not isinstance(path, str) or not path:
         return False
-    parts = path.replace("\\", "/").split("/")
-    if _in_worktree(parts):
+    if _in_worktree(path):
         return False
-    if parts[-1].lower().endswith((".md", ".markdown")):
+    if path.lower().endswith((".md", ".markdown")):
         return True
     if _within(path, PLUGIN_ROOT):
         return True
@@ -151,7 +151,7 @@ def grep_allowed(tool_input, project=None):
     """Return True when the Orchestrator may run this Grep."""
     path = tool_input.get("path")
     if isinstance(path, str) and path:
-        if _in_worktree(path.replace("\\", "/").split("/")):
+        if _in_worktree(path):
             return False
         if read_allowed(path, project):
             return True
