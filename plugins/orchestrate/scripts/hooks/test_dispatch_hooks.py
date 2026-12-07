@@ -314,10 +314,6 @@ class TestOrchestratorGuard(unittest.TestCase):
         self.assertEqual((code, stderr), (0, ""))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestHookState(unittest.TestCase):
     """hook_state.py: the switch both hooks consult first."""
 
@@ -824,3 +820,7 @@ class TestFaultsNeverBlock(unittest.TestCase):
             {"tool_name": "Agent", "tool_input": {"subagent_type": ["x"], "prompt": "y"}},
         )
         self.assertEqual((code, stderr), (0, ""))
+
+
+if __name__ == "__main__":
+    unittest.main()
