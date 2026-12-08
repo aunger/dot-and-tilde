@@ -1,19 +1,23 @@
 ---
 name: github-api-in-session
-description: How GitHub's REST API behaves inside a Claude Code cloud session. GITHUB_TOKEN is inert because a proxy supplies its own credential, so GET /user proves nothing and write identity depends on the tool; a 403 can come from the proxy or mean a link does not exist; related links live under relates_to; blocking links and sub-issues refuse pull requests and take database ids. Use when a GitHub REST call in a session answers 401, 403 or 422, when judging which account a write lands as, or before reading or writing issue dependencies, sub-issues or related links.
+description: How GitHub's REST API behaves inside a Claude Code cloud session. GITHUB_TOKEN is inert because a proxy supplies its own credential, so GET /user proves nothing and a write lands as the proxy's account; a 403 can come from the proxy, or from GitHub about an operand that does not exist; related links live under relates_to; blocking links and sub-issues refuse pull requests and take database ids. Use when a GitHub REST call in a session answers 401, 403 or 422, when judging which account a write lands as, or before reading or writing issue dependencies, sub-issues or related links.
 ---
 
 # GitHub's REST API in a Claude Code session
 
 These are observations of a cloud session's environment, not GitHub's documented contract.
-The proxy's behaviour can change without notice, so each finding says when or where it was checked; re-probe one before building on it.
+The proxy's behavior can change without notice, and one finding below already has.
+Each finding says where it was observed and, where known, when; re-probe one before building on it.
+
+"Recorded in #90" means the observation was made in aunger/gallery-button-for-pixel-camera (GB4PC) while building `link_gh_issues.py` and recorded, undated, in aunger/dot-and-tilde#90.
+Issue numbers in a probe marked that way are GB4PC's; elsewhere they are aunger/dot-and-tilde's.
 
 None of this applies to `.github/workflows/`, where `GITHUB_TOKEN` is a genuine Actions token.
 
 ## The proxy supplies the credential; `GITHUB_TOKEN` does not
 
 `HTTPS_PROXY` points at a local proxy that terminates the connection to `api.github.com` and adds its own credential.
-The value of `GITHUB_TOKEN` takes no part:
+The value of `GITHUB_TOKEN` takes no part (recorded in #90):
 
 ```text
                               real token   garbage token   no auth header
@@ -23,43 +27,50 @@ POST /issues/998/dependencies/blocked_by
 ```
 
 A missing or invalid credential would answer `401`, and none of these does.
-Observed in aunger/gallery-button-for-pixel-camera, whose issue numbers these are, and recorded in aunger/dot-and-tilde#90; `GET /user` with a garbage token and with no `Authorization` header re-checked 2026-12-08.
+`GET /user` with a garbage token and with no `Authorization` header re-checked 2026-12-08.
 
 What follows from it:
 
 - `GET /user` proves nothing about a credential here: it names the same login when none is sent.
 - An error that blames the token, such as this plugin's helpers print on a 401 or 403 ("token lacks permission", "check that `GITHUB_TOKEN` is valid"), points at the wrong cause in a session.
-- Which account a write lands as depends on the path it takes.
-  Writes through `curl` or Python's `urllib` land as `claude[bot]`; writes through the GitHub MCP tools (`mcp__github__*`) land as the repository owner.
-  This plugin's helpers use `curl` and `urllib`, so they post as `claude[bot]`.
-- GraphQL is refused as a whole: `gh api graphql` (2026-11-23) and the `gh` subcommands built on it, such as `gh issue view` and `gh pr list` (2026-12-08), answer `HTTP 403: GitHub GraphQL is not available from Claude Code sessions; use the REST API`.
+- A write lands as whatever account the proxy's credential belongs to, and that has changed.
+  #90 records `curl` and `urllib` writes landing as `claude[bot]` and GitHub MCP tool writes as the repository owner.
+  On 2026-12-08, in aunger/dot-and-tilde, a `curl` write and two `gh api` writes all landed as the repository owner, `aunger`; MCP writes were not checked that day.
+  Read the `user` field of what a write returns rather than assuming either.
+- GraphQL is refused as a whole: `gh api graphql` (2026-11-23, recorded in #90) and the `gh` subcommands built on it, such as `gh issue view` and `gh pr list` (2026-12-08), answer `HTTP 403: GitHub GraphQL is not available from Claude Code sessions; use the REST API`.
   Use REST paths with `gh api repos/{owner}/{repo}/...`.
-- Not verified: what `GITHUB_TOKEN` actually holds.
-  Settling it would mean bypassing the proxy, which session instructions forbid.
+- The proxy refuses a request body that does not declare `Content-Type: application/json`: "Request bodies must declare Content-Type: application/json." (2026-12-08).
+  `curl -d` sends form encoding unless told otherwise, so add the header.
 
 ## Tell the proxy's 403 from GitHub's
 
 The proxy refuses some whole API paths itself, before GitHub sees the request.
-Read the `documentation_url` in the error body:
+Read the `documentation_url` in the error body; the message text varies from path to path, so do not match on it:
 
 - `docs.anthropic.com`: the proxy refused the path.
   No change of token or permission will help; use a repository-scoped endpoint, or do without.
-  Refused this way: `/installation/repositories`, `/user/repos`, `/notifications`, `/repos/{owner}/{repo}/collaborators`.
-  `/notifications` re-checked 2026-12-08: "This GitHub API path is not available: sessions are bound to their configured repositories."
+  Refused this way: `/installation/repositories` and `/user/repos` (recorded in #90), `/notifications` ("This GitHub API path is not available: sessions are bound to their configured repositories.") and `/repos/{owner}/{repo}/collaborators` ("Access to this GitHub API path is not permitted through this proxy."), the last two re-checked 2026-12-08.
 - `docs.github.com`: GitHub answered; read the next section before concluding the credential lacks a permission.
 
-## A 403 on a relationship endpoint usually means the link is missing
+## A 403 on a relationship endpoint usually means an operand does not exist
 
-Writes to `/dependencies/blocked_by` and to the sub-issue endpoints (`POST .../sub_issues`, `DELETE .../sub_issue`) answer `403 Resource not accessible by integration` when the relationship the request names does not exist.
-That is a statement about the operand, not the credential:
+The blocking-link and sub-issue endpoints answer `403 Resource not accessible by integration` for operands that do not exist, not only for a missing permission.
+What is missing depends on the request:
 
-```text
-DELETE /issues/998/sub_issue {#986, not a sub-issue}    -> 403
-DELETE /issues/998/sub_issue {#999, really a sub-issue} -> 200
-```
+- **`DELETE`**: the link it names is not there (recorded in #90):
 
-Both families are writable from a session, confirmed by add, read-back, remove and re-add cycles in aunger/gallery-button-for-pixel-camera (recorded in aunger/dot-and-tilde#90).
-Before treating such a 403 as a permission problem, read the relationship back and check that the link the request names is there.
+  ```text
+  DELETE /issues/998/sub_issue {#986, not a sub-issue}    -> 403
+  DELETE /issues/998/sub_issue {#999, really a sub-issue} -> 200
+  ```
+
+  Read the relationship back and check that the link is there before anything else.
+- **`POST`**: the link not existing yet is the normal case, so it is not the cause.
+  `link_gh_issues.py` treats the same wording as "the link or issue the request names does not exist"; for a `POST` that leaves an issue the request names, most likely an operand's database id that is wrong or names no issue.
+  Check the ids before anything else.
+  Not verified: no `POST` that drew this 403 has been probed.
+
+Both families are writable from a session, confirmed by add, read-back, remove and re-add cycles (recorded in #90).
 
 ## Related links: `relates_to`
 
@@ -79,9 +90,11 @@ POST /issues/89/relates_to {#90}   -> 422 The relationship already exists.
 ```
 
 Checked 2026-12-07 in aunger/dot-and-tilde.
-Not verified: the `DELETE`, and whether a pull request or an issue in another repository is accepted.
+Not verified: the `DELETE`; whether a pull request or an issue in another repository is accepted; and what an issue number sent as `issue_id` does.
 
 ## What blocking links and sub-issues accept
+
+All of this section is recorded in #90.
 
 Neither family accepts a pull request, on either side; all four positions answer `422`:
 
@@ -96,12 +109,18 @@ An issue has at most one parent.
 `POST /issues/{n}/sub_issues` for an operand that already has a different parent answers `422 ... Sub issue may only have one parent`.
 With `"replace_parent": true` it answers `201`, and the previous parent loses the child without notice.
 
-Both families, and `relates_to`, take an issue's database `id`, never its number.
+Both families take an issue's database `id`, never its number.
 A number silently addresses the wrong issue, or none.
 
-`link_gh_issues.py`, on the Bash tool's `PATH` with this plugin, resolves references to database ids before it writes and refuses to move a sub-issue to a new parent unless `--replace-parent` is given; prefer it to hand-built requests.
+`link_gh_issues.py`, on the Bash tool's `PATH` with this plugin, resolves references to database ids before it writes and refuses to move a sub-issue to a new parent unless `--replace-parent` is given; prefer it to hand-built requests for these two families.
+It does not write related links until aunger/dot-and-tilde#91 lands; until then, build `relates_to` requests by hand.
 
 ## Not verified
 
-- What `GITHUB_TOKEN` holds (see above).
+Everything this skill leaves open, gathered from the sections above:
+
+- What `GITHUB_TOKEN` holds. Settling it would mean bypassing the proxy, which session instructions forbid.
+- Which account a GitHub MCP tool write lands as today.
+- The cause of a 403 on a `POST` to the blocking-link or sub-issue endpoints.
+- For `relates_to`: the `DELETE`, pull requests and other repositories' issues as operands, and an issue number sent as `issue_id`.
 - `PATCH /issues/{n}` on an issue authored by an account other than the one the write lands as.
