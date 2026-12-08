@@ -6,7 +6,7 @@ description: How GitHub's REST API behaves inside a Claude Code cloud session. G
 # GitHub's REST API in a Claude Code session
 
 These are observations of a cloud session's environment, not GitHub's documented contract.
-The proxy's behaviour can change without notice, so each finding carries the date it was checked; re-probe one before building on it.
+The proxy's behaviour can change without notice, so each finding says when or where it was checked; re-probe one before building on it.
 
 None of this applies to `.github/workflows/`, where `GITHUB_TOKEN` is a genuine Actions token.
 
@@ -32,7 +32,7 @@ What follows from it:
 - Which account a write lands as depends on the path it takes.
   Writes through `curl` or Python's `urllib` land as `claude[bot]`; writes through the GitHub MCP tools (`mcp__github__*`) land as the repository owner.
   This plugin's helpers use `curl` and `urllib`, so they post as `claude[bot]`.
-- GraphQL is refused as a whole: `gh api graphql` and every `gh` subcommand built on it (`gh issue view`, `gh pr list`) answer `HTTP 403: GitHub GraphQL is not available from Claude Code sessions; use the REST API` (checked 2026-12-08).
+- GraphQL is refused as a whole: `gh api graphql` (2026-11-23) and the `gh` subcommands built on it, such as `gh issue view` and `gh pr list` (2026-12-08), answer `HTTP 403: GitHub GraphQL is not available from Claude Code sessions; use the REST API`.
   Use REST paths with `gh api repos/{owner}/{repo}/...`.
 - Not verified: what `GITHUB_TOKEN` actually holds.
   Settling it would mean bypassing the proxy, which session instructions forbid.
