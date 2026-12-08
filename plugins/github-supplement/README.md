@@ -50,6 +50,23 @@ Outside a worktree it is `agent-<agent_id>` for a sub-agent and the project dire
 A sub-agent spawned without its own worktree from inside one is named after that worktree, so it shares the subdirectory of the agent that spawned it.
 The `PostToolUse` scratchpad hook warns a worktree agent about the first point, after the call has run; nothing checks the second.
 
+## Maintenance
+
+The helpers and `scripts/verify_github_write.py` send `X-GitHub-Api-Version: 2022-11-28`, and so does orchestrate's `scripts/list_labeled.py`; `git grep 2022-11-28` finds them.
+Orchestrate's `scripts/ci_monitor/ci_monitor.py` sends no version header, and a request without one is served `2022-11-28` too.
+
+Stay on `2022-11-28` for now.
+GitHub serves it and `2026-03-10`, the most recent, and new features reach every supported version, so `2026-03-10` adds nothing these scripts use; the `relates_to` endpoints answer under both.
+GitHub supports a version for at least 24 months after its successor's release, so `2022-11-28` lasts until at least 2028-03-10; [GitHub's breaking-changes page](https://docs.github.com/en/rest/about-the-rest-api/breaking-changes) gives no end date (checked 2026-12-08).
+
+Before moving a caller to `2026-03-10`, check it against that version's removals on the breaking-changes page.
+These are the ones nearest to what the scripts read, though none of them read any of these at 2026-12-08:
+
+- `assignee` on issues and pull requests; read `assignees`.
+- `merge_commit_sha` on pull requests.
+- `rate` on `GET /rate_limit`; read `resources.core`.
+- `has_downloads` on repositories.
+
 ## Testing
 
 From the root of dot-and-tilde:
