@@ -310,6 +310,7 @@ class TestOrchestratorGuard(unittest.TestCase):
         code, stderr = run_hook("orchestrator_guard.py", main_call("Write", file_path="x.py"))
         self.assertEqual(code, 2)
         self.assertIn("Orchestrator mode", stderr)
+        self.assertIn("/orch-hooks disengage guard", stderr)
         code, stderr = run_hook("orchestrator_guard.py", main_call("Read", file_path="README.md"))
         self.assertEqual((code, stderr), (0, ""))
 
