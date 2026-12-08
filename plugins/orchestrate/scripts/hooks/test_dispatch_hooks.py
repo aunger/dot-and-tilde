@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -235,6 +236,11 @@ class TestOrchestratorGuard(unittest.TestCase):
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
+        # The guard resolves a relative path against the cwd, so run from an empty directory.
+        cwd = tempfile.TemporaryDirectory()
+        self.addCleanup(cwd.cleanup)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(cwd.name)
 
     def test_edits_are_refused_in_the_main_session(self):
         for tool in ("Edit", "Write", "NotebookEdit"):
@@ -276,6 +282,64 @@ class TestOrchestratorGuard(unittest.TestCase):
             )
         self.assertEqual(code, 2)
         self.assertIn(".claude/worktrees/", message)
+
+    def test_dot_segments_do_not_get_past_the_worktree_rule(self):
+        for path in (
+            "/repo/.claude/./worktrees/agent-x/app/Foo.kt",
+            "/repo/.claude/x/../worktrees/agent-x/app/Foo.kt",
+            "/repo/.claude/./worktrees/agent-x/README.md",
+        ):
+            code, message = orchestrator_guard.decide(main_call("Read", file_path=path))
+            self.assertEqual(code, 2, path)
+            self.assertIn(".claude/worktrees/", message)
+            for grep in ({"path": path}, {"path": path, "glob": "*.md"}):
+                code, _ = orchestrator_guard.decide(main_call("Grep", pattern="x", **grep))
+                self.assertEqual(code, 2, grep)
+
+    def test_symlinks_do_not_get_past_the_worktree_rule(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        project = os.path.realpath(tmp.name)
+        claude = os.path.join(project, ".claude")
+        worktree = os.path.join(claude, "worktrees", "agent-x")
+        os.makedirs(worktree)
+        for name in ("Foo.kt", "README.md"):
+            open(os.path.join(worktree, name), "w").close()
+        open(os.path.join(claude, "orchestrate.json"), "w").close()
+        os.symlink(worktree, os.path.join(claude, "link"))
+        os.symlink(worktree, os.path.join(project, "link"))
+        os.environ["CLAUDE_PROJECT_DIR"] = project
+
+        def read(path):
+            return orchestrator_guard.decide(main_call("Read", file_path=path))[0]
+
+        self.assertEqual(read(os.path.join(claude, "orchestrate.json")), 0)
+        for path in (
+            os.path.join(claude, "link", "Foo.kt"),
+            os.path.join(project, "link", "README.md"),
+        ):
+            self.assertEqual(read(path), 2, path)
+            grep = main_call("Grep", pattern="x", path=os.path.dirname(path), glob="*.md")
+            self.assertEqual(orchestrator_guard.decide(grep)[0], 2, path)
+        # A worktrees directory that is itself a symlink is refused by its written path.
+        elsewhere = os.path.join(project, "elsewhere")
+        os.makedirs(os.path.join(elsewhere, "agent-y"))
+        os.rename(os.path.join(claude, "worktrees"), os.path.join(elsewhere, "moved"))
+        os.symlink(elsewhere, os.path.join(claude, "worktrees"))
+        self.assertEqual(read(os.path.join(claude, "worktrees", "agent-y", "README.md")), 2)
+
+    def test_a_relative_path_resolves_against_the_cwd(self):
+        project = os.path.realpath(os.getcwd())
+        worktree = os.path.join(project, ".claude", "worktrees", "agent-x")
+        os.makedirs(worktree)
+        os.environ["CLAUDE_PROJECT_DIR"] = project
+        os.chdir(worktree)
+        self.assertEqual(orchestrator_guard.decide(main_call("Read", file_path="README.md"))[0], 2)
+        self.assertEqual(orchestrator_guard.decide(main_call("Grep", pattern="x", path="."))[0], 2)
+
+    def test_a_path_that_cannot_be_resolved_is_refused(self):
+        code, _ = orchestrator_guard.decide(main_call("Read", file_path="/repo/x\x00.md"))
+        self.assertEqual(code, 2)
 
     def test_without_a_project_dir_the_payload_cwd_stands_in(self):
         env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
