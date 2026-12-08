@@ -361,23 +361,29 @@ def _newest_submitted_review(fetched: object) -> dict:
 
 
 def _locate_review_write(tool_input: dict, response: dict) -> Target:
-    """Locate a review body, which is verified on the call that submits the review.
+    """Locate a review body, pending or just submitted.
 
     `pull_request_review_write` with method "create" and no `event` opens a
-    *pending* review; with an `event`, the same method submits immediately.
-    A pending review's body is readable by its author, but this checker reads
-    a body back only on the call that submits it.
+    *pending* review, whose body is read back through the pending-review
+    lookup, since GitHub serves a pending review to its author before it is
+    submitted (this repository's issue #17).  With an `event`, the same method submits
+    immediately, as "submit_pending" does, and the body is read back from the
+    newest submitted review.
     """
-    del response  # A submitted review's result carries no identifier at all.
+    # A submitted review's result carries no identifier at all, so neither
+    # path relies on the result.
+    del response
     method = tool_input.get("method")
-    pending = method == "create" and not tool_input.get("event")
-    if pending or method not in ("create", "submit_pending"):
+    if method not in ("create", "submit_pending"):
         raise Unverifiable(
-            f"a review written with method '{method}' and no submit event is pending, and "
-            "this checker reads a review body back only once it is submitted"
+            "this checker reads back a review body written with method 'create' or "
+            f"'submit_pending', not '{method}'"
         )
     repo = _repo(tool_input)
     number = _require(tool_input.get("pullNumber"), "pull request number")
+    if method == "create" and not tool_input.get("event"):
+        review_url, review = _find_pending_review(repo, number)
+        return Target(review_url, f"pending review {review['id']} on pull request {repo}#{number}")
     return Target(
         f"{_reviews_url(repo, number)}?per_page={REVIEWS_PAGE_SIZE}",
         f"the review just submitted on pull request {repo}#{number}",
@@ -424,6 +430,21 @@ def _pending_review(fetched: object) -> dict:
         "unauthenticated when it is unset) may not have been made as the account the GitHub "
         "MCP server wrote as"
     )
+
+
+def _find_pending_review(repo: str, number: str) -> tuple[str, dict]:
+    """Read a pull request's reviews listing and return its pending review.
+
+    A call that writes to a pending review names no review id, so the review
+    is found by reading the listing.  Returns the review's API URL, without a
+    query, and the review as listed.
+
+    Raises:
+        Unverifiable: as _pending_review() does, or when the read fails.
+    """
+    reviews_url = _reviews_url(repo, number)
+    review = _pending_review(fetch_stored(f"{reviews_url}?per_page={REVIEWS_PAGE_SIZE}"))
+    return f"{reviews_url}/{review['id']}", review
 
 
 # Where an inline comment is anchored: the tool's input field, and the field
@@ -536,17 +557,15 @@ def _locate_pending_review_comment(tool_input: dict, response: dict) -> Target:
     A pending review is readable before it is submitted, but only by its
     author, and only through the review: the pull request's comments listing
     omits its comments and fetching one by id answers 404.  The call names no
-    review id, so this one locator reads the reviews listing itself to find
-    the review.
+    review id, so the review is found through _find_pending_review().
     """
     del response
     repo = _repo(tool_input)
     number = _require(tool_input.get("pullNumber"), "pull request number")
     path = _require(tool_input.get("path"), "file path")
-    reviews_url = _reviews_url(repo, number)
-    review = _pending_review(fetch_stored(f"{reviews_url}?per_page={REVIEWS_PAGE_SIZE}"))
+    review_url, review = _find_pending_review(repo, number)
     return Target(
-        f"{reviews_url}/{review['id']}/comments?per_page={REVIEWS_PAGE_SIZE}",
+        f"{review_url}/comments?per_page={REVIEWS_PAGE_SIZE}",
         f"a comment on {path} in pending review {review['id']} on pull request {repo}#{number}",
         _comment_just_added(tool_input, _require(tool_input.get("body"), "comment text")),
     )

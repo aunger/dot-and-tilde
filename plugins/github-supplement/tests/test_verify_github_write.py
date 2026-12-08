@@ -306,13 +306,28 @@ class TestLocate(unittest.TestCase):
         with self.assertRaises(vgw.Unverifiable):
             target.stored_object(["not", "an", "object"])
 
-    def test_pending_review_is_unverifiable(self):
-        with self.assertRaises(vgw.Unverifiable):
-            vgw.locate(
+    def test_pending_review_is_located_through_the_reviews_listing(self):
+        listing = [
+            {"id": 1, "state": "COMMENTED", "submitted_at": "2026-08-01T00:00:00Z"},
+            {"id": 79, "state": "PENDING"},
+        ]
+        with patch.object(vgw, "fetch_stored", return_value=listing) as fetch:
+            target = vgw.locate(
                 "mcp__github__pull_request_review_write",
                 {"method": "create", "owner": "o", "repo": "r", "pullNumber": 8, "body": "b"},
-                {"id": 79},
+                None,
             )
+        fetch.assert_called_once_with(
+            "https://api.github.com/repos/o/r/pulls/8/reviews?per_page=100"
+        )
+        self.assertEqual(target.api_url, "https://api.github.com/repos/o/r/pulls/8/reviews/79")
+        self.assertIn("pending review 79", target.description)
+
+    def test_a_review_method_that_neither_creates_nor_submits_is_unverifiable(self):
+        written = {"method": "delete_pending", "owner": "o", "repo": "r", "pullNumber": 8}
+        with self.assertRaises(vgw.Unverifiable) as caught:
+            vgw.locate("mcp__github__pull_request_review_write", dict(written, body="b"), None)
+        self.assertIn("'delete_pending'", str(caught.exception))
 
     def test_pending_review_comment_is_located_through_the_pending_review(self):
         listing = [
@@ -1000,14 +1015,11 @@ class TestCheck(unittest.TestCase):
         self.assertIn("change approach", second)
 
     def test_an_unverifiable_write_is_reported_once_per_session(self):
-        pending = payload(
-            "mcp__github__pull_request_review_write",
-            {"method": "create", "owner": "o", "repo": "r", "pullNumber": 1, "body": "b"},
-            None,
-            "s",
+        unlisted = payload(
+            "mcp__github__some_future_tool", {"owner": "o", "repo": "r", "body": "b"}, None, "s"
         )
-        first_status, first_message = vgw.check(pending)
-        second_status, second_message = vgw.check(pending)
+        first_status, first_message = vgw.check(unlisted)
+        second_status, second_message = vgw.check(unlisted)
         self.assertEqual(first_status, vgw.EXIT_FINDING)
         self.assertIn("NOT verified", first_message)
         self.assertEqual((second_status, second_message), (vgw.EXIT_CLEAN, ""))
@@ -1274,6 +1286,113 @@ class TestPendingReviewComment(unittest.TestCase):
             status, message = vgw.check(self.add("looks off"))
         self.assertEqual(status, vgw.EXIT_FINDING)
         self.assertIn("HTTP 502", message)
+
+
+class TestPendingReviewBody(unittest.TestCase):
+    """A pending review's body is read back when the review is created.
+
+    GitHub serves a pending review to its author before it is submitted,
+    including by id (this repository's issue #17), so the body sent on a
+    `create` with no `event` is compared then, rather than only if the later
+    `submit_pending` sends a body again.
+    """
+
+    REVIEWS = "https://api.github.com/repos/o/r/pulls/8/reviews?per_page=100"
+    REVIEW = "https://api.github.com/repos/o/r/pulls/8/reviews/79"
+    LISTING = [
+        {"id": 1, "state": "COMMENTED", "submitted_at": "2026-08-01T00:00:00Z", "body": "old"},
+        {"id": 79, "state": "PENDING", "body": "listed"},
+    ]
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        patcher = patch("tempfile.gettempdir", return_value=self.tmp.name)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    @staticmethod
+    def create(body):
+        return payload(
+            "mcp__github__pull_request_review_write",
+            {"method": "create", "owner": "o", "repo": "r", "pullNumber": 8, "body": body},
+            None,
+            "s",
+        )
+
+    def check_against(self, review, call, listing=None):
+        """Run check() on *call* with the reviews listing and the review stubbed."""
+        responses = {self.REVIEWS: self.LISTING if listing is None else listing}
+        responses[self.REVIEW] = review
+        with patch.object(vgw, "fetch_stored", side_effect=responses.__getitem__) as fetch:
+            result = vgw.check(call)
+        self.fetched = [args[0] for args, _ in fetch.call_args_list]
+        return result
+
+    def test_a_stored_body_matching_the_sent_text_is_clean(self):
+        review = {"id": 79, "state": "PENDING", "body": "Looks good overall.\n"}
+        status, message = self.check_against(review, self.create("Looks good overall."))
+        self.assertEqual((status, message), (vgw.EXIT_CLEAN, ""))
+        self.assertEqual(self.fetched, [self.REVIEWS, self.REVIEW])
+        entry = vgw.read_log("s")[-1]
+        self.assertEqual((entry["status"], entry["key"]), ("clean", self.REVIEW))
+
+    def test_an_appended_session_footer_is_not_a_finding(self):
+        # Issue #17 records that a pending review body on PR #66 came back
+        # ending with a footer that was not sent.  This fixture is the shape
+        # BYLINE_RE strips, as in TestPendingReviewComment.
+        stored = "Looks good.\n---\n_Generated by [Claude Code](https://claude.ai/code)_"
+        review = {"id": 79, "state": "PENDING", "body": stored}
+        self.assertEqual(
+            self.check_against(review, self.create("Looks good.")), (vgw.EXIT_CLEAN, "")
+        )
+
+    def test_an_altered_body_is_reported_with_its_review(self):
+        review = {
+            "id": 79,
+            "state": "PENDING",
+            "body": f"ask @{MIDDLE_DOT}octocat",
+            "html_url": "https://github.com/o/r/pull/8#pullrequestreview-79",
+        }
+        status, message = self.check_against(review, self.create("ask @octocat"))
+        self.assertEqual(status, vgw.EXIT_FINDING)
+        self.assertIn("altered in storage", message)
+        self.assertIn("pending review 79", message)
+        self.assertIn("https://github.com/o/r/pull/8#pullrequestreview-79", message)
+        self.assertIn("mention dotting", message)
+        self.assertEqual(vgw.read_log("s")[-1]["url"], self.REVIEW)
+
+    def test_a_pending_review_the_read_cannot_see_is_reported_as_unverified(self):
+        listing = [{"id": 1, "state": "COMMENTED", "submitted_at": "2026-08-01T00:00:00Z"}]
+        status, message = self.check_against({}, self.create("Looks good."), listing)
+        self.assertEqual(status, vgw.EXIT_FINDING)
+        self.assertIn("NOT verified", message)
+        self.assertIn("only to its author", message)
+        self.assertEqual(self.fetched, [self.REVIEWS])
+
+    def test_a_failed_read_of_the_review_is_unverified(self):
+        def fetch(url):
+            if url == self.REVIEWS:
+                return self.LISTING
+            raise vgw.Unverifiable(f"GET {url} returned HTTP 404")
+
+        with patch.object(vgw, "fetch_stored", side_effect=fetch):
+            status, message = vgw.check(self.create("Looks good."))
+        self.assertEqual(status, vgw.EXIT_FINDING)
+        self.assertIn("NOT verified", message)
+        self.assertIn("HTTP 404", message)
+
+    def test_a_review_created_with_an_event_is_not_read_as_pending(self):
+        call = self.create("Looks good.")
+        call["tool_input"]["event"] = "COMMENT"
+        listing = [
+            {"id": 80, "state": "COMMENTED", "submitted_at": "2026-08-02T00:00:00Z", "body": "x"},
+            {"id": 79, "state": "PENDING", "body": "Looks good."},
+        ]
+        status, message = self.check_against({}, call, listing)
+        self.assertEqual(status, vgw.EXIT_FINDING)
+        self.assertIn("the review just submitted", message)
+        self.assertEqual(self.fetched, [self.REVIEWS])
 
 
 class TestMain(unittest.TestCase):
