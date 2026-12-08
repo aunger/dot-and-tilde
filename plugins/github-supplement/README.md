@@ -15,6 +15,12 @@ Each takes its token from `GITHUB_TOKEN` in the environment, never from the comm
 
 Each script's header documents its arguments and exit codes.
 
+## Skill
+
+[`github-api-in-session`](skills/github-api-in-session/SKILL.md) records how GitHub's REST API behaves inside a Claude Code cloud session: a proxy supplies the credential, so `GITHUB_TOKEN` is inert and write identity depends on the tool; how to tell the proxy's 403 from GitHub's; and what the issue-relationship endpoints accept.
+An agent loads it on demand, when a GitHub call fails or before it writes issue links, so sessions that never need it pay nothing for it.
+A project that installs the plugin needs no copy of these findings in its own files.
+
 ## Hooks
 
 `hooks/hooks.json` registers one script for `SessionStart` and `SubagentStart`, and three `PostToolUse` hooks, active in every session where the plugin is enabled:

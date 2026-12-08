@@ -11,7 +11,7 @@
     {
       "name": "github-supplement",
       "source": "./plugins/github-supplement",
-      "description": "GitHub REST helpers on PATH, and hooks that fetch after sub-agents, read back GitHub writes, and give sub-agents the scratchpad rule, warning worktree agents that leave their own scratchpad subdirectory."
+      "description": "GitHub REST helpers on PATH; hooks that fetch after sub-agents, read back GitHub writes, and give sub-agents the scratchpad rule, warning worktree agents that leave their own scratchpad subdirectory; and a skill on how GitHub's REST API behaves in a cloud session."
     },
     {
       "name": "bag-o-agents",
