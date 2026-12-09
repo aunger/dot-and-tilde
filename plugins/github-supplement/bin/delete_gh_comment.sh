@@ -49,6 +49,16 @@ if ! [[ "$COMMENT_ID" =~ ^[0-9]+$ ]]; then
   exit 1
 fi
 
+# refused <status> <action> <body-file>: report a 401 or 403 on <action>.
+refused() {
+  if [[ "$1" == 403 ]]; then
+    echo "Error: forbidden -- token lacks permission to $2." >&2
+    if [[ -s "$3" ]]; then cat "$3" >&2; fi
+  else
+    echo "Error: unauthorized -- check that GITHUB_TOKEN is valid." >&2
+  fi
+}
+
 URL="https://api.github.com/repos/${OWNER}/${REPO}/issues/comments/${COMMENT_ID}"
 
 BODY_FILE="$(mktemp)"
@@ -69,13 +79,8 @@ case "$HTTP_STATUS" in
     echo "Error: comment ${COMMENT_ID} not found (already deleted, or wrong owner/repo/id)." >&2
     exit 1
     ;;
-  403)
-    echo "Error: forbidden -- token lacks permission to delete comment ${COMMENT_ID}." >&2
-    [[ -s "$BODY_FILE" ]] && cat "$BODY_FILE" >&2
-    exit 1
-    ;;
-  401)
-    echo "Error: unauthorized -- check that GITHUB_TOKEN is valid." >&2
+  401|403)
+    refused "$HTTP_STATUS" "delete comment ${COMMENT_ID}" "$BODY_FILE"
     exit 1
     ;;
   *)

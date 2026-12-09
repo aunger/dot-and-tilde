@@ -103,6 +103,16 @@ if [[ -z "${GITHUB_TOKEN:-}" ]]; then
   exit 1
 fi
 
+# refused <status> <action> <body-file>: report a 401 or 403 on <action>.
+refused() {
+  if [[ "$1" == 403 ]]; then
+    echo "Error: forbidden -- token lacks permission to $2." >&2
+    if [[ -s "$3" ]]; then cat "$3" >&2; fi
+  else
+    echo "Error: unauthorized -- check that GITHUB_TOKEN is valid." >&2
+  fi
+}
+
 EXIT_CODE=0
 
 # ── Remove labels first (one DELETE call per label; a 404 means it was
@@ -127,13 +137,8 @@ for label in "${REMOVE_LABELS[@]}"; do
     404)
       echo "Label '${label}' already absent from ${OWNER}/${REPO}#${ISSUE_NUMBER}."
       ;;
-    403)
-      echo "Error: forbidden -- token lacks permission to remove label '${label}'." >&2
-      if [[ -s "$BODY_FILE" ]]; then cat "$BODY_FILE" >&2; fi
-      EXIT_CODE=1
-      ;;
-    401)
-      echo "Error: unauthorized -- check that GITHUB_TOKEN is valid." >&2
+    401|403)
+      refused "$HTTP_STATUS" "remove label '${label}'" "$BODY_FILE"
       EXIT_CODE=1
       ;;
     *)
@@ -169,13 +174,8 @@ if [[ ${#ADD_LABELS[@]} -gt 0 ]]; then
       echo "Error: ${OWNER}/${REPO}#${ISSUE_NUMBER} not found." >&2
       EXIT_CODE=1
       ;;
-    403)
-      echo "Error: forbidden -- token lacks permission to add labels." >&2
-      if [[ -s "$BODY_FILE" ]]; then cat "$BODY_FILE" >&2; fi
-      EXIT_CODE=1
-      ;;
-    401)
-      echo "Error: unauthorized -- check that GITHUB_TOKEN is valid." >&2
+    401|403)
+      refused "$HTTP_STATUS" "add labels" "$BODY_FILE"
       EXIT_CODE=1
       ;;
     *)
