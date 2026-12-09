@@ -5,7 +5,10 @@ Tools for agents that work on GitHub through the GitHub MCP server, covering wha
 ## Helpers on `PATH`
 
 Claude Code adds this plugin's `bin/` to the Bash tool's `PATH`, so each helper runs by bare name.
-Each takes its token from `GITHUB_TOKEN` in the environment, never from the command line, and needs no `gh` CLI.
+Each needs no `gh` CLI, and takes its token from `GITHUB_TOKEN` in the environment, never from the command line.
+Outside a Claude Code cloud session each requires that token.
+In one, where the proxy is present (`CLAUDE_CODE_REMOTE` is `true` and `HTTPS_PROXY` or `https_proxy` is non-empty), each runs without `GITHUB_TOKEN` and sends no `Authorization` header; a token that is set is still sent, and the proxy replaces it.
+There, their 401 and 403 messages do not blame the token: they tell a proxy refusal (a `docs.anthropic.com` `documentation_url`) from a GitHub refusal, and name the [`github-api-in-session`](#skill) skill.
 
 | Command | What it does |
 | --- | --- |
@@ -14,6 +17,12 @@ Each takes its token from `GITHUB_TOKEN` in the environment, never from the comm
 | `delete_gh_comment.sh OWNER REPO COMMENT_ID` | Deletes one issue or PR comment, which the MCP tools have no verb for. |
 
 Each script's header documents its arguments and exit codes.
+
+## Skill
+
+[`github-api-in-session`](skills/github-api-in-session/SKILL.md) records how GitHub's REST API behaves inside a Claude Code cloud session: how to tell whether the proxy is present; that it replaces `GITHUB_TOKEN` with its own credential, so a write lands as that credential's account; how to tell the proxy's refusals from GitHub's; and what the issue-relationship endpoints accept.
+An agent loads it on demand, when a GitHub call fails or before it writes issue links, so sessions that never need it pay nothing for it.
+A project that installs the plugin needs no copy of these findings in its own files.
 
 ## Hooks
 
