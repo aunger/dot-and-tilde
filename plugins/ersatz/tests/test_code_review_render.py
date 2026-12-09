@@ -144,6 +144,22 @@ class Repository(unittest.TestCase):
         self.with_default_branch()
         self.assertEqual(render.inspect_repository(), (False, None))
 
+    def test_review_md_is_read_from_the_root_in_a_subdirectory(self):
+        os.mkdir("sub")
+        self.commit(os.path.join("sub", "review.md"), "rules\n")
+        self.commit("REVIEW.md", "rules\n")
+        self.with_default_branch()
+        os.chdir("sub")
+        self.assertEqual(render.inspect_repository()[1][1], "REVIEW.md")
+
+    def test_review_md_in_a_subdirectory_only_is_left_out(self):
+        os.mkdir("sub")
+        self.commit(os.path.join("sub", "REVIEW.md"), "rules\n")
+        os.chdir("sub")
+        self.assertEqual(render.inspect_repository(), (False, None))
+        self.with_default_branch()
+        self.assertEqual(render.inspect_repository(), (False, None))
+
     def test_committed_review_md_without_a_known_default_branch(self):
         self.commit("REVIEW.md", "rules\n")
         self.assertEqual(render.inspect_repository(), (False, "not followed"))

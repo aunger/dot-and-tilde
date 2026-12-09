@@ -291,7 +291,7 @@ def git(*args):
 
 def root_review_md(commit):
     """The name of REVIEW.md at the root of a commit, in whatever letter case."""
-    names = git("ls-tree", "--name-only", commit)
+    names = git("ls-tree", "--full-tree", "--name-only", commit)
     for name in (names or "").splitlines():
         if name.lower() == "review.md":
             return name
