@@ -79,6 +79,9 @@ jobs:
                 "(\\b|_)agent-citizenship(\\b|_)",
                 "(\\b|_)pr-creation(\\b|_)",
                 "(\\b|_)code-edit(\\b|_)"
+              ],
+              "plugin: ersatz": [
+                "(\\b|_)ersatz(\\b|_)"
               ]
             }
           skip-on-pull-requests: |
@@ -86,5 +89,6 @@ jobs:
               "plugin: orchestrate",
               "plugin: github-supplement",
               "plugin: bag-o-agents",
-              "plugin: agent-citizenship"
+              "plugin: agent-citizenship",
+              "plugin: ersatz"
             ]

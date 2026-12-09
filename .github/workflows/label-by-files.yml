@@ -47,5 +47,6 @@ jobs:
               "plugin: orchestrate": {"mode": "any-file", "paths": ["plugins/orchestrate/**"]},
               "plugin: github-supplement": {"mode": "any-file", "paths": ["plugins/github-supplement/**"]},
               "plugin: bag-o-agents": {"mode": "any-file", "paths": ["plugins/bag-o-agents/**"]},
-              "plugin: agent-citizenship": {"mode": "any-file", "paths": ["plugins/agent-citizenship/**"]}
+              "plugin: agent-citizenship": {"mode": "any-file", "paths": ["plugins/agent-citizenship/**"]},
+              "plugin: ersatz": {"mode": "any-file", "paths": ["plugins/ersatz/**"]}
             }
