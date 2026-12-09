@@ -30,9 +30,14 @@
 #   update_gh_labels.sh aunger gallery-button-for-pixel-camera 710 \
 #     --remove orchestrate --add orchestrating
 #
-# Required environment variables:
+# Environment variables:
 #   GITHUB_TOKEN   Token with permission to modify labels on the issue/PR
-#                  (repo scope, and write access to the repo)
+#                  (repo scope, and write access to the repo).
+#                  Required outside a Claude Code cloud session. In one
+#                  (CLAUDE_CODE_REMOTE is "true" and HTTPS_PROXY or
+#                  https_proxy is set) it is optional: the session's proxy
+#                  supplies the credential, and without a token no
+#                  Authorization header is sent.
 
 set -euo pipefail
 
@@ -98,9 +103,22 @@ for add_label in "${ADD_LABELS[@]}"; do
   done
 done
 
-if [[ -z "${GITHUB_TOKEN:-}" ]]; then
+# session_proxy_present: whether this runs in a Claude Code cloud session,
+# whose proxy supplies its own credential on api.github.com calls for the
+# session's repositories. There GITHUB_TOKEN is optional.
+session_proxy_present() {
+  [[ "${CLAUDE_CODE_REMOTE:-}" == "true" && -n "${HTTPS_PROXY:-}${https_proxy:-}" ]]
+}
+
+if [[ -z "${GITHUB_TOKEN:-}" ]] && ! session_proxy_present; then
   echo "Error: GITHUB_TOKEN env var is not set." >&2
   exit 1
+fi
+
+# Without a token (only in a session), send no Authorization header at all.
+AUTH_HEADER=()
+if [[ -n "${GITHUB_TOKEN:-}" ]]; then
+  AUTH_HEADER=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
 fi
 
 # refused <status> <action> <body-file>: report a 401 or 403 on <action>.
@@ -125,7 +143,7 @@ for label in "${REMOVE_LABELS[@]}"; do
   BODY_FILE="$(mktemp)"
   HTTP_STATUS="$(curl -sS -o "$BODY_FILE" -w '%{http_code}' \
     -X DELETE \
-    -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+    "${AUTH_HEADER[@]}" \
     -H "Accept: application/vnd.github+json" \
     -H "X-GitHub-Api-Version: 2022-11-28" \
     "$URL")"
@@ -159,7 +177,7 @@ if [[ ${#ADD_LABELS[@]} -gt 0 ]]; then
   BODY_FILE="$(mktemp)"
   HTTP_STATUS="$(curl -sS -o "$BODY_FILE" -w '%{http_code}' \
     -X POST \
-    -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+    "${AUTH_HEADER[@]}" \
     -H "Accept: application/vnd.github+json" \
     -H "X-GitHub-Api-Version: 2022-11-28" \
     -H "Content-Type: application/json" \

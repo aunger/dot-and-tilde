@@ -88,9 +88,14 @@ Exit codes:
     0   every requested link reached its goal state
     1   at least one did not (the failure is reported on stderr)
 
-Required environment variables:
+Environment variables:
     GITHUB_TOKEN   Token with `issues: write` on every repository written to.
                    Read access alone is enough for `show`.
+                   Required outside a Claude Code cloud session. In one
+                   (CLAUDE_CODE_REMOTE is "true" and HTTPS_PROXY or
+                   https_proxy is set) it is optional: the session's proxy
+                   supplies the credential, and without a token no
+                   Authorization header is sent.
 """
 
 import argparse
@@ -113,6 +118,18 @@ def github_headers(token: str) -> dict[str, str]:
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
     }
+
+
+def session_proxy_present() -> bool:
+    """Whether this runs in a Claude Code cloud session, behind the session's proxy.
+
+    That proxy supplies its own credential on api.github.com calls for the
+    session's repositories, so there GITHUB_TOKEN is optional and is not what
+    GitHub judged a refused call by.
+    """
+    return os.environ.get("CLAUDE_CODE_REMOTE") == "true" and bool(
+        os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
+    )
 
 
 def _after_https_scheme(url: str) -> str:
@@ -349,6 +366,9 @@ def api(method: str, path: str, token: str, body: dict | None = None) -> tuple[i
     url = f"{API_ROOT}{path}"
     data = json.dumps(body).encode() if body is not None else None
     headers = github_headers(token)
+    if not token:
+        # Only reachable in a session, whose proxy supplies the credential.
+        del headers["Authorization"]
     if data is not None:
         headers["Content-Type"] = "application/json"
 
@@ -853,7 +873,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
 
     token = os.environ.get("GITHUB_TOKEN", "")
-    if not token:
+    if not token and not session_proxy_present():
         print("Error: GITHUB_TOKEN env var is not set.", file=sys.stderr)
         return EXIT_FAILED
 

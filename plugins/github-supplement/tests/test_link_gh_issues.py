@@ -31,6 +31,23 @@ import link_gh_issues as lgi
 OWNER = "aunger"
 REPO = "gallery-button-for-pixel-camera"
 
+# The variables that mark a Claude Code session, whose proxy supplies the
+# credential. Every test runs outside a session unless it patches these in,
+# whatever session the tests themselves run in.
+SESSION_VARIABLES = ("CLAUDE_CODE_REMOTE", "HTTPS_PROXY", "https_proxy")
+IN_SESSION = {"CLAUDE_CODE_REMOTE": "true", "HTTPS_PROXY": "http://proxy.invalid:3128"}
+_outside_session = patch.dict(os.environ)
+
+
+def setUpModule():
+    _outside_session.start()
+    for name in SESSION_VARIABLES:
+        os.environ.pop(name, None)
+
+
+def tearDownModule():
+    _outside_session.stop()
+
 
 def issue_payload(number, id_=None, title=None, state="open", pull_request=False):
     payload = {
@@ -228,9 +245,11 @@ class FakeOpener:
     def __init__(self, *answers):
         self.answers = list(answers)
         self.calls = []
+        self.requests = []
 
     def open(self, request, timeout=None):
         self.calls.append((request.get_method(), request.full_url))
+        self.requests.append(request)
         answer = self.answers.pop(0)
         if isinstance(answer, Exception):
             raise answer
@@ -506,6 +525,15 @@ class TestGuards(unittest.TestCase):
         self.assertIn("GITHUB_TOKEN", err)
         self.assertEqual(fake.calls, [])
 
+    def test_missing_token_is_still_an_error_with_no_proxy_variable(self):
+        """CLAUDE_CODE_REMOTE alone does not say a proxy carries the calls."""
+        fake = FakeApi(two_issues())
+        with patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "true"}):
+            code, _, err = run(["add", OWNER, REPO, "42", "--blocked-by", "17"], fake, token="")
+        self.assertEqual(code, 1)
+        self.assertIn("GITHUB_TOKEN", err)
+        self.assertEqual(fake.calls, [])
+
     def test_an_unknown_issue_is_reported_and_fails(self):
         fake = FakeApi(two_issues())
         code, _, err = run(["add", OWNER, REPO, "42", "--blocked-by", "999"], fake)
@@ -552,6 +580,51 @@ class TestGuards(unittest.TestCase):
         # The permission cause is still offered, but second.
         self.assertIn("issues: write", err)
         self.assertLess(err.index("does not exist"), err.index("issues: write"))
+
+
+# ---------------------------------------------------------------------------
+# A Claude Code session, whose proxy supplies the credential
+# ---------------------------------------------------------------------------
+
+
+class TestSessionProxy(unittest.TestCase):
+    def test_the_proxy_is_present_only_with_both_variables(self):
+        cases = [
+            ({"CLAUDE_CODE_REMOTE": "true", "HTTPS_PROXY": "http://p:1"}, True),
+            ({"CLAUDE_CODE_REMOTE": "true", "https_proxy": "http://p:1"}, True),
+            ({"CLAUDE_CODE_REMOTE": "true", "HTTPS_PROXY": ""}, False),
+            ({"CLAUDE_CODE_REMOTE": "true"}, False),
+            ({"CLAUDE_CODE_REMOTE": "1", "HTTPS_PROXY": "http://p:1"}, False),
+            ({"HTTPS_PROXY": "http://p:1"}, False),
+        ]
+        for env, present in cases:
+            with self.subTest(env=env), patch.dict(os.environ, env):
+                self.assertIs(lgi.session_proxy_present(), present)
+
+    def test_a_missing_token_is_not_an_error_in_a_session(self):
+        for token_env in ({"GITHUB_TOKEN": ""}, {}):
+            with self.subTest(token_env=token_env):
+                fake = FakeApi(two_issues())
+                out, err = io.StringIO(), io.StringIO()
+                with patch.object(lgi, "api", fake), patch.dict(os.environ, IN_SESSION):
+                    os.environ.pop("GITHUB_TOKEN", None)
+                    os.environ.update(token_env)
+                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                        code = lgi.main(["add", OWNER, REPO, "42", "--blocked-by", "17"])
+                self.assertEqual(code, 0, err.getvalue())
+                self.assertIn("Linked:", out.getvalue())
+
+    def test_without_a_token_no_authorization_header_is_sent(self):
+        opener = FakeOpener(FakeResponse(200, '{"id": 1}'))
+        with patch.object(lgi, "_OPENER", opener), patch.dict(os.environ, IN_SESSION):
+            lgi.api("GET", "/repos/o/r/issues/1", "")
+        self.assertIsNone(opener.requests[0].get_header("Authorization"))
+
+    def test_a_token_is_still_sent_in_a_session(self):
+        opener = FakeOpener(FakeResponse(200, '{"id": 1}'))
+        with patch.object(lgi, "_OPENER", opener), patch.dict(os.environ, IN_SESSION):
+            lgi.api("GET", "/repos/o/r/issues/1", "t0ken")
+        self.assertEqual(opener.requests[0].get_header("Authorization"), "Bearer t0ken")
 
 
 # ---------------------------------------------------------------------------
