@@ -34,6 +34,8 @@ The `description` in the frontmatter is the built-in's description, found as a s
   This skill takes `--fix` to apply the fixes as the built-in does, and `--no-fix`, the default, to leave the code under review as it is and report each finding with the change it names.
   The description, the first line, the introduction and Phase 2 say so, and an "Options" section and an `argument-hint` are added.
 - **The skill's name.** The first line names the command `/ersatz:simplify`, the name the plugin gives it.
+- **How Phase 0 gets the diff.** The built-in runs `git diff @{upstream}...HEAD`, a form the built-in `/code-review`'s own text says needs permission.
+  Phase 0 instead takes the commands and the warning from `/code-review`'s Phase 0 in the same binary: `git diff origin/HEAD...HEAD` first, then the same fallbacks.
 
 ## `code-review`
 

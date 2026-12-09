@@ -23,8 +23,14 @@ Phase 0 reads the review target.
 
 ## Phase 0 — Gather the diff
 
-Run `git diff @{upstream}...HEAD` (or `git diff main...HEAD` / `git diff HEAD~1`
-if there's no upstream) to get the unified diff under review. If there are
+Run `git diff origin/HEAD...HEAD` by itself, exactly as written, to get the
+unified diff under review: the whole branch against the default branch. Only if
+that fails, or it and `git diff HEAD` both print nothing, run
+`git diff main...HEAD`, with the default branch's name in place of `main` if it
+has another (`git branch -a` lists the branches), or `git diff HEAD~1` if you
+can't tell the base. Three forms need permission, so never write them:
+`@{upstream}` or `@{u}` next to `..` or `...`, commands grouped in parentheses,
+and shell variables such as `$?`. If there are
 uncommitted changes, or the range diff is empty, also run `git diff HEAD` and
 include the working-tree changes in scope — the review often runs before the
 commit. If a PR number, branch name, or file path was passed as an argument,
