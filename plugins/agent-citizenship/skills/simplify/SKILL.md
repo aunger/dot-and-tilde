@@ -1,13 +1,25 @@
 ---
 name: simplify
-description: Review the changed code for reuse, simplification, efficiency, and altitude cleanups, then apply the fixes. Quality only — it does not hunt for bugs; use /code-review for that.
+description: Review the changed code for reuse, simplification, efficiency, and altitude cleanups, then report them; pass --fix to apply the fixes. Quality only — it does not hunt for bugs; use /code-review for that.
+argument-hint: "[--fix | --no-fix] [PR number, branch or path]"
 ---
 
-`/simplify → 4 cleanup agents in parallel → apply the fixes`
+`/simplify [--fix | --no-fix] → 4 cleanup agents in parallel → report the findings, or apply the fixes with --fix`
 
 You are improving the quality of the changed code, not hunting for bugs. Review
-it for reuse, simplification, efficiency, and altitude issues, then fix what you
-find. Do not look for correctness bugs — that is what `/code-review` is for.
+it for reuse, simplification, efficiency, and altitude issues, then report
+what you find, or fix it when `--fix` was passed. Do not look for correctness
+bugs — that is what `/code-review` is for.
+
+## Options
+
+- `--no-fix` (the default): Do not modify the code under review. Leave its
+  files, the working tree and the branch as they are, and report the findings
+  instead.
+- `--fix`: Apply the fixes to the code under review, as Phase 2 says.
+
+If both are passed, the last one wins. Remove them from the arguments before
+Phase 0 reads the review target.
 
 ## Phase 0 — Gather the diff
 
@@ -56,10 +68,18 @@ infrastructure are a sign the fix isn't deep enough — prefer the simpler, more
 general change to the underlying mechanism over adding special cases, and name
 that change.
 
-## Phase 2 — Apply the fixes
+## Phase 2 — Report or apply the fixes
 
-Wait for all four agents to complete, dedup findings that point at the same
-line or mechanism, and fix each remaining one directly. Skip any finding whose
+Wait for all four agents to complete and dedup findings that point at the same
+line or mechanism.
+
+With `--no-fix`, drop any finding that you judge to be a false positive, and
+report each remaining one with its `file`, `line`, `summary`, cost and the
+change it names. Mark a finding whose fix would change intended behavior or
+require changes well outside the reviewed diff. Finish with a brief summary
+(or confirm the code was already clean).
+
+With `--fix`, fix each remaining finding directly. Skip any finding whose
 fix would change intended behavior, require changes well outside the reviewed
 diff, or that you judge to be a false positive — note the skip rather than
 arguing with it. Finish with a brief summary of what was fixed and what was
@@ -74,7 +94,7 @@ run. Change the phases above as follows:
   in turn yourself, in this same context, in one pass. Do not skip an angle
   for lack of fan-out. Note each finding with the same `file`, `line`,
   `summary` and cost.
-- **Phase 2**: There are no agents to wait for; start from the dedup. State
-  clearly in your summary that this was a single-pass review done without the
-  Agent tool, not the full 4-agent fan-out, so whoever reads it isn't misled
-  about what actually ran.
+- **Phase 2**: There are no agents to wait for; start from the dedup, with
+  either option. State clearly in your summary that this was a single-pass
+  review done without the Agent tool, not the full 4-agent fan-out, so
+  whoever reads it isn't misled about what actually ran.
