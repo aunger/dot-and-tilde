@@ -136,12 +136,23 @@ def parse_arguments(words):
     return level, ultra, fix, comment, max_findings, target
 
 
+# What the instructions call a request on each host.
+NOUN = {"github": "pull request", "gitlab": "merge request"}
+
+
+def glab_note(number=None, project=None):
+    """The command the GitLab comment section names for posting a note."""
+    args = "".join(" " + a for a in (number, project and "-R " + project) if a)
+    note = '`glab mr note%s -m "<body>"`' % args
+    return note if project else note + " from inside that project's checkout"
+
+
 def read_target(target, gitlab_repo):
     """Describe a pull or merge request named by the target's first word."""
     first = target.split(" ", 1)[0] if target else ""
     if re.fullmatch(r"\d+", first) and not gitlab_repo:
         return {
-            "host": "github", "noun": "pull request", "other_repo": False,
+            "host": "github", "other_repo": False,
             "what": "GitHub pull request " + first,
             "command": "gh pr diff " + first,
             "api": ("{owner}/{repo}", first),
@@ -150,16 +161,16 @@ def read_target(target, gitlab_repo):
     if number and (first.startswith("!") or gitlab_repo):
         n = number.group(1)
         return {
-            "host": "gitlab", "noun": "merge request", "other_repo": False,
+            "host": "gitlab", "other_repo": False,
             "what": "GitLab merge request " + n,
             "command": "glab mr diff " + n,
-            "note": '`glab mr note %s -m "<body>"` from inside that project\'s checkout' % n,
+            "note": glab_note(n),
         }
     match = GITHUB_COM_PULL.match(first)
     if match:
         host, owner, repo, n = match.groups()
         return {
-            "host": "github", "noun": "pull request", "other_repo": True,
+            "host": "github", "other_repo": True,
             "what": "GitHub pull request https://%s/%s/%s/pull/%s" % (host, owner, repo, n),
             "command": "gh pr diff %s -R %s/%s" % (n, owner, repo),
             "api": ("%s/%s" % (owner, repo), n),
@@ -168,16 +179,16 @@ def read_target(target, gitlab_repo):
     if match:
         project, n = match.groups()
         return {
-            "host": "gitlab", "noun": "merge request", "other_repo": True,
+            "host": "gitlab", "other_repo": True,
             "what": "GitLab merge request " + n,
             "command": "glab mr diff %s -R %s" % (n, project),
-            "note": '`glab mr note %s -R %s -m "<body>"`' % (n, project),
+            "note": glab_note(n, project),
         }
     match = OTHER_HOST_PULL.match(first)
     if match:
         url = "https://%s/%s/%s/pull/%s" % match.groups()
         return {
-            "host": "github", "noun": "pull request", "other_repo": True,
+            "host": "github", "other_repo": True,
             "what": "GitHub pull request " + url,
             "command": "gh pr diff " + url,
         }
@@ -200,7 +211,7 @@ def target_block(target, request, fix, comment):
         elif comment:
             out.append(part("target-failed-comment", **values))
         else:
-            out.append(part("target-failed-review-branch", NOUN=request["noun"], **values))
+            out.append(part("target-failed-review-branch", NOUN=NOUN[request["host"]], **values))
         out.append(part("target-quoted-words"))
     return out
 
@@ -274,10 +285,9 @@ def render(words, agent=True, session_effort=None, last_level=None,
         else:
             out += "\n" + part("review-md", COMMIT=review_md[0], NAME=review_md[1]) + "\n"
     if comment:
-        if request and request["host"] == "gitlab":
-            out += "\n\n" + part("comment-gitlab", GLAB_NOTE=request["note"]) + "\n"
-        elif gitlab_repo and not request:
-            note = '`glab mr note -m "<body>"` from inside that project\'s checkout'
+        host = request["host"] if request else ("gitlab" if gitlab_repo else "github")
+        if host == "gitlab":
+            note = request["note"] if request else glab_note()
             out += "\n\n" + part("comment-gitlab", GLAB_NOTE=note) + "\n"
         else:
             out += "\n\n" + part("comment-github") + "\n"
