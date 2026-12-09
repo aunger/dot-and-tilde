@@ -8,7 +8,7 @@ A Claude Code plugin marketplace of personal development tooling.
 | [`github-supplement`](plugins/github-supplement/README.md) | GitHub REST helpers the MCP tools lack, on the Bash tool's `PATH`, and hooks that fetch after sub-agents, read back GitHub writes, and give sub-agents the scratchpad rule, warning worktree agents that leave their own scratchpad subdirectory. |
 | [`bag-o-agents`](plugins/bag-o-agents/agents/) | General-purpose sub-agents: `deep-planner`. |
 | [`agent-citizenship`](plugins/agent-citizenship/README.md) | Skills for any project: `code-edit` for editing code, `pr-creation` for opening a pull request, `writing` for issue descriptions and comments. A project's `CLAUDE.md` or `AGENTS.md` names them and adds its own commands and files. |
-| [`ersatz`](plugins/ersatz/README.md) | Lightly modified versions of tools built into the Claude Code harness, starting with `simplify`, which reports cleanups unless passed `--fix`. [PROVENANCE.md](plugins/ersatz/PROVENANCE.md) says where each came from. |
+| [`ersatz`](plugins/ersatz/README.md) | Lightly modified versions of tools built into the Claude Code harness: `simplify`, which reports cleanups unless passed `--fix`, and `code-review`. [PROVENANCE.md](plugins/ersatz/PROVENANCE.md) says where each came from. |
 
 The plugins were written in [aunger/gallery-button-for-pixel-camera](https://github.com/aunger/gallery-button-for-pixel-camera) (GB4PC).
 A bare issue number such as `#748` in their code and comments is a GB4PC issue, not one of this repository's; Markdown that GitHub renders spells such references out in full, as `aunger/gallery-button-for-pixel-camera#748`.
