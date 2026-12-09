@@ -10,7 +10,8 @@ name: Label PR by changed files
 # is under that plugin's directory, and removed when none is. That is why
 # label-by-title.yml skips them on pull requests and propagate-issue-labels.yml
 # and reconcile-issue-labels.yml never copy them;
-# tests/test_workflow_tables.py checks that the tables agree.
+# tests/test_workflow_tables.py checks that the tables agree, and that every
+# plugin in .claude-plugin/marketplace.json has its rule here.
 #
 # A separate workflow from label-by-title.yml because the two want different
 # triggers: this runs on every push to a pull request, and has nothing to do

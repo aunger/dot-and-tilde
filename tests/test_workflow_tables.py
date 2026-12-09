@@ -3,12 +3,14 @@
 
 Several of aunger/vcs-automation's label actions read the same table, and each
 workflow passes its own copy as a `with:` input (vcs-automation's README,
-"Label actions"). These tests fail when two copies differ, when the any-file
-labels of label-by-files.yml are not kept out of the other tables, when the
-orchestrate label protocol's labels are not where vcs-automation's README
-section "The merge gate and orchestrate's labels" puts them, when the
-vcs-automation pins differ, or when .claude/orchestrate.json does not match
-the merge gate and the check names test.yml and codeql.yml produce.
+"Label actions"). These tests fail when two copies differ, when a plugin in
+.claude-plugin/marketplace.json has no "plugin: <name>" any-file rule in
+label-by-files.yml, when the any-file labels of label-by-files.yml are not
+kept out of the other tables, when the orchestrate label protocol's labels
+are not where vcs-automation's README section "The merge gate and
+orchestrate's labels" puts them, when the vcs-automation pins differ, or when
+.claude/orchestrate.json does not match the merge gate and the check names
+test.yml and codeql.yml produce.
 
 Standard library only: a table is read as the JSON of a `key: |` block scalar,
 the one form these workflows write their tables in, rather than by parsing the
@@ -24,6 +26,7 @@ import unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 WORKFLOWS = os.path.join(ROOT, ".github", "workflows")
+MARKETPLACE = os.path.join(ROOT, ".claude-plugin", "marketplace.json")
 CONFIG = os.path.join(ROOT, ".claude", "orchestrate.json")
 CHECK_CONFIG_DIR = os.path.join(ROOT, "plugins", "orchestrate", "scripts")
 
@@ -196,6 +199,19 @@ class SharedTablesTest(unittest.TestCase):
         )
         gate_sets = label_sets(table("administrative-merge-holds.yml", "exclusive-sets"))
         self.assertIn(sorted(lowered(snooze)), gate_sets)
+
+    def test_every_plugin_has_an_any_file_label(self):
+        with open(MARKETPLACE, encoding="utf-8") as handle:
+            plugins = json.load(handle)["plugins"]
+        rules = table("label-by-files.yml", "rules")
+        rules = {label.lower(): rule for label, rule in rules.items()}
+        for plugin in plugins:
+            with self.subTest(plugin=plugin["name"]):
+                directory = os.path.normpath(plugin["source"]).replace(os.sep, "/")
+                self.assertEqual(
+                    rules.get("plugin: " + plugin["name"].lower()),
+                    {"mode": "any-file", "paths": [directory + "/**"]},
+                )
 
     def test_any_file_labels_are_kept_out_of_the_other_tables(self):
         rules = table("label-by-files.yml", "rules")
