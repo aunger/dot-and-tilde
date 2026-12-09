@@ -5,7 +5,7 @@ when_to_use: Use the max level only when the user, or instructions such as CLAUD
 argument-hint: "[low|medium|high|xhigh|max] [--fix] [--comment] [--max-findings <n>|all|default] [target]"
 context: fork
 agent: general-purpose
-allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/render.py:*)
+allowed-tools: Bash(python3 "${CLAUDE_SKILL_DIR}/render.py":*)
 ---
 
 This review's instructions depend on the arguments and on the repository, so a
@@ -14,7 +14,7 @@ repository's working directory, alone, with nothing chained, piped or
 redirected:
 
 ```
-python3 ${CLAUDE_SKILL_DIR}/render.py --session-effort=${CLAUDE_EFFORT} -- '<arguments>'
+python3 "${CLAUDE_SKILL_DIR}/render.py" --session-effort=${CLAUDE_EFFORT} -- '<arguments>'
 ```
 
 - Replace `<arguments>` with the text between the backticks on the
