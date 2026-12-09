@@ -41,6 +41,12 @@ POST /issues/998/dependencies/blocked_by
 A missing or invalid credential would answer `401`, and none of these does.
 `GET /user` with a garbage token and with no `Authorization` header re-checked 2026-12-08.
 
+The `POST` row shows only that the three credentials drew the same answer.
+What it sent is not recorded: #90 gives no body, and the probe ran in GB4PC's session, so it cannot be re-checked from here.
+#998 existed when the sub-issue probes below removed a sub-issue from it, so the 404 was probably not about the issue in the path.
+On a `GET` of this path, a 404 means the issue in the path, or the repository, was not found: `GET /issues/999999/dependencies/blocked_by` in aunger/dot-and-tilde answers `404 Not Found` with a `docs.github.com` `documentation_url` (2026-12-09).
+Whether a `POST` whose body names no issue draws this 404 or the 403 described below is not established.
+
 The login alone cannot show a replacement, since a valid token of the same account passed through would name it too; the response headers can.
 In aunger/dot-and-tilde#92, reads (2026-12-08) and writes (2026-12-09) each drew the same `X-OAuth-Client-Id`, token expiry and rate-limit counter whether sent with the real token, a garbage one or none: the proxy replaced even a valid token.
 The replacement is scoped: on a git path to a public repository outside the session, the proxy passed the header through unchanged, and GitHub accepted `GITHUB_TOKEN` and answered the garbage token `401` (#92).
@@ -143,7 +149,8 @@ An issue has at most one parent.
 With `"replace_parent": true` it answers `201`, and the previous parent loses the child without notice.
 
 Both families take an issue's database `id`, never its number.
-A number silently addresses the wrong issue, or none.
+A number sent in its place is read as a database id, which most likely names no issue the credential can reach, so the request fails rather than writing: with the 403 described above, or with a 404 like the one in the table under "The proxy replaces the credential on API calls"; which of the two is not established.
+Whether a number can coincide with a reachable issue's id, and so link the wrong issue, is not established either.
 
 `link_gh_issues.py`, on the Bash tool's `PATH` with this plugin, resolves references to database ids before it writes and refuses to move a sub-issue to a new parent unless `--replace-parent` is given; prefer it to hand-built requests for these two families.
 It does not write related links until aunger/dot-and-tilde#91 lands; until then, build `relates_to` requests by hand.
@@ -154,6 +161,7 @@ Everything this skill leaves open, gathered from the sections above:
 
 - What identity and permissions `GITHUB_TOKEN` has. The pass-through path in #92 answers only accepted or rejected, and settling it otherwise would mean bypassing the proxy, which session instructions forbid.
 - Which account a GitHub MCP tool write lands as today.
-- The cause of a 403 on a `POST` to the blocking-link or sub-issue endpoints.
+- The cause of a 403 on a `POST` to the blocking-link or sub-issue endpoints, and what the 404 `POST` in the table under "The proxy replaces the credential on API calls" sent.
+- Whether an issue number sent where a database id belongs draws a 403 or a 404.
 - For `relates_to`: the `DELETE`, pull requests and other repositories' issues as operands, and an issue number sent as `issue_id`.
 - `PATCH /issues/{n}` on an issue authored by an account other than the one the write lands as.
