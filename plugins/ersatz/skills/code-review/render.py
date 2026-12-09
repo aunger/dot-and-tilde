@@ -6,9 +6,7 @@ the options, the review target and the repository. This script does the same
 from prompts captured from Claude Code (PROVENANCE.md in the plugin root says
 how), so that what it prints for a given run is the text the built-in sends.
 
-    render.py [--no-agent] [--session-effort LEVEL]
-              [--last-level LEVEL] [--last-max-findings N|all]
-              [--no-git] -- ARGUMENTS...
+    render.py [--no-agent] [--session-effort LEVEL] [--no-git] -- ARGUMENTS...
 
 ARGUMENTS are what the user typed after the command, as one string or several.
 """
@@ -338,21 +336,14 @@ def main(argv):
                         help="the Agent tool is not available to the reviewer")
     parser.add_argument("--session-effort",
                         help="the session's effort level, used when no level is typed")
-    parser.add_argument("--last-level", choices=LEVELS,
-                        help="the level the user typed last time in this session")
-    parser.add_argument("--last-max-findings", type=parse_max_findings,
-                        help="the --max-findings the user set last time in this session")
     parser.add_argument("--no-git", action="store_true",
                         help="do not read the repository in the current directory")
     parser.add_argument("arguments", nargs="*")
     options = parser.parse_args(argv)
-    if options.last_max_findings == "default":
-        options.last_max_findings = None
     words = " ".join(options.arguments).split()
     gitlab_repo, review_md = (False, None) if options.no_git else inspect_repository()
     sys.stdout.write(render(
         words, agent=not options.no_agent, session_effort=options.session_effort,
-        last_level=options.last_level, last_max_findings=options.last_max_findings,
         gitlab_repo=gitlab_repo, review_md=review_md))
 
 

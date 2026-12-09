@@ -85,6 +85,6 @@ Not captured, because nothing tried set it off:
 - **Who assembles the prompt.** Claude Code assembles it before the reviewer starts. A plugin skill is fixed text, so `SKILL.md`, which is not Claude Code's text, has the forked reviewer run `render.py` and follow what it prints.
   The reviewer says whether it has the Agent tool; `render.py` reads the repository and takes the session's effort level from `SKILL.md`.
 - **The description.** It no longer mentions cleanups, which no captured prompt looks for, or the remembered level and `--max-findings`.
-- **Nothing is remembered.** `render.py` can add the notes for a remembered level or limit (`--last-level`, `--last-max-findings`), but `SKILL.md` does not pass them: the forked reviewer cannot see earlier turns.
+- **Nothing is remembered.** `render.py`'s `render()` can add the notes for a remembered level or limit (its `last_level` and `last_max_findings` parameters, which the captured cases test), but its command line does not take them: the forked reviewer cannot see earlier turns.
 - **The reviewer's reasoning effort** stays the session's, since a skill cannot set it per run.
 - **The extra newline** of later runs in one interactive session is left out.
