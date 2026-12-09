@@ -4,7 +4,7 @@ description: Review the changed code for reuse, simplification, efficiency, and 
 argument-hint: "[--fix | --no-fix] [PR number, branch or path]"
 ---
 
-`/simplify [--fix | --no-fix] → 4 cleanup agents in parallel → report the findings, or apply the fixes with --fix`
+`/ersatz:simplify [--fix | --no-fix] → 4 cleanup agents in parallel → report the findings, or apply the fixes with --fix`
 
 You are improving the quality of the changed code, not hunting for bugs. Review
 it for reuse, simplification, efficiency, and altitude issues, then report

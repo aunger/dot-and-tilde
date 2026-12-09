@@ -1,0 +1,14 @@
+{
+  "name": "ersatz",
+  "displayName": "Ersatz (like a cover band for Claude's inbuilt tools)",
+  "description": "Lightly modified versions of tools built into the Claude Code harness.",
+  "author": {
+    "name": "aunger"
+  },
+  "repository": "https://github.com/aunger/dot-and-tilde",
+  "license": "MIT",
+  "keywords": [
+    "code-review",
+    "skills"
+  ]
+}
