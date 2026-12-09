@@ -1,7 +1,7 @@
 {
   "name": "agent-citizenship",
   "displayName": "Agent citizenship",
-  "description": "Skills for working well in a shared repository: editing code, opening a pull request, and writing issue descriptions and comments.",
+  "description": "Skills for working well in a shared repository: editing code, opening a pull request, reviewing changed code for cleanups, and writing issue descriptions and comments.",
   "author": {
     "name": "aunger"
   },
@@ -11,6 +11,7 @@
     "conventions",
     "commits",
     "pull-requests",
+    "code-review",
     "writing"
   ]
 }

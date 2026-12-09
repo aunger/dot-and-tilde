@@ -1,6 +1,6 @@
 {
   "name": "dot-and-tilde",
-  "description": "Personal Claude Code plugins: a multi-agent development cycle for GitHub issues, GitHub helpers and hooks it depends on, general-purpose agents, and skills for editing code, opening pull requests and writing issues.",
+  "description": "Personal Claude Code plugins: a multi-agent development cycle for GitHub issues, GitHub helpers and hooks it depends on, general-purpose agents, and skills for editing code, opening pull requests, reviewing changed code for cleanups and writing issues.",
   "owner": { "name": "aunger" },
   "plugins": [
     {
@@ -21,7 +21,7 @@
     {
       "name": "agent-citizenship",
       "source": "./plugins/agent-citizenship",
-      "description": "Skills for editing code, opening a pull request, and writing issue descriptions and comments."
+      "description": "Skills for editing code, opening a pull request, reviewing changed code for cleanups, and writing issue descriptions and comments."
     }
   ]
 }
