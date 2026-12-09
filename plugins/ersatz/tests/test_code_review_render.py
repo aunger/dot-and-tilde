@@ -197,9 +197,10 @@ class CommandLine(unittest.TestCase):
             render.render([], agent=False, session_effort="xhigh",
                           last_level="max", last_max_findings="all"))
 
-    def test_session_effort_from_the_environment_or_empty(self):
-        self.assertEqual(self.run_main("--no-git", effort="low"),
+    def test_session_effort_only_from_the_option(self):
+        self.assertEqual(self.run_main("--no-git", "--session-effort=low"),
                          render.render([], session_effort="low"))
+        self.assertEqual(self.run_main("--no-git", effort="low"), render.render([]))
         self.assertEqual(self.run_main("--no-git", "--session-effort="), render.render([]))
 
 

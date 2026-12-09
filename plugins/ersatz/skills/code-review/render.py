@@ -336,7 +336,7 @@ def main(argv):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--no-agent", action="store_true",
                         help="the Agent tool is not available to the reviewer")
-    parser.add_argument("--session-effort", default=os.environ.get("CLAUDE_EFFORT"),
+    parser.add_argument("--session-effort",
                         help="the session's effort level, used when no level is typed")
     parser.add_argument("--last-level", choices=LEVELS,
                         help="the level the user typed last time in this session")
