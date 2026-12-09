@@ -22,6 +22,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.join(HERE, "..", "skills", "code-review")
@@ -72,6 +73,12 @@ class CapturedPrompts(unittest.TestCase):
 
 class Repository(unittest.TestCase):
     def setUp(self):
+        # Keep the developer's git settings, such as commit signing or hooks,
+        # out of the scratch repositories.
+        environment = mock.patch.dict(
+            os.environ, {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
+        environment.start()
+        self.addCleanup(environment.stop)
         self._dir = tempfile.TemporaryDirectory()
         self.addCleanup(self._dir.cleanup)
         self.repo = os.path.join(self._dir.name, "repo")
