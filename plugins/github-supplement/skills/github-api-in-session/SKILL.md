@@ -1,6 +1,6 @@
 ---
 name: github-api-in-session
-description: How GitHub's REST API behaves inside a Claude Code cloud session. GITHUB_TOKEN is inert because a proxy supplies its own credential, so GET /user proves nothing and a write lands as the proxy's account; a 403 can come from the proxy, or from GitHub about an operand that does not exist; related links live under relates_to; blocking links and sub-issues refuse pull requests and take database ids. Use when a GitHub REST call in a session answers 401, 403 or 422, when judging which account a write lands as, or before reading or writing issue dependencies, sub-issues or related links.
+description: How GitHub's REST API behaves inside a Claude Code cloud session, where a proxy replaces GITHUB_TOKEN with its own credential, so GET /user proves nothing and a write lands as the proxy's account; first check that the proxy is present, since the plugin also loads in local sessions, where a 401 is a real token problem; a 403 can come from the proxy, or from GitHub about an operand that does not exist; related links live under relates_to; blocking links and sub-issues refuse pull requests and take database ids. Use when a GitHub REST call answers 401 (to tell a session's from a real token problem), 403 or 422, when judging which account a write lands as, or before reading or writing issue dependencies, sub-issues or related links.
 ---
 
 # GitHub's REST API in a Claude Code session
@@ -12,12 +12,24 @@ Each finding says where it was observed and, where known, when; re-probe one bef
 "Recorded in #90" means the observation was made in aunger/gallery-button-for-pixel-camera (GB4PC) while building `link_gh_issues.py` and recorded, undated, in aunger/dot-and-tilde#90.
 Issue numbers in a probe marked that way are GB4PC's; elsewhere they are aunger/dot-and-tilde's.
 
-None of this applies to `.github/workflows/`, where `GITHUB_TOKEN` is a genuine Actions token.
+## First, check that the proxy is present
 
-## The proxy supplies the credential; `GITHUB_TOKEN` does not
+This plugin also loads in local Claude Code sessions, which have no proxy; there `GITHUB_TOKEN` is the credential and nothing below about replacing it applies.
+The proxy is present when `CLAUDE_CODE_REMOTE` is `true` and `HTTPS_PROXY` or `https_proxy` is non-empty:
 
-`HTTPS_PROXY` points at a local proxy that terminates the connection to `api.github.com` and adds its own credential.
-The value of `GITHUB_TOKEN` takes no part (recorded in #90):
+```bash
+[ "$CLAUDE_CODE_REMOTE" = true ] && [ -n "${HTTPS_PROXY:-$https_proxy}" ] && echo 'proxy present'
+```
+
+Without the proxy, a 401 is a real token problem: `GITHUB_TOKEN` is unset, malformed, expired or revoked, and the fix is a working token.
+With it, read on before blaming the token.
+
+None of this applies to `.github/workflows/` either, where `GITHUB_TOKEN` is a genuine Actions token.
+
+## The proxy replaces the credential on API calls
+
+`HTTPS_PROXY` points at a local proxy that terminates the connection to `api.github.com` and, on this session's repositories' API paths, replaces whatever credential a request carries with its own.
+The value of `GITHUB_TOKEN` takes no part there (recorded in #90):
 
 ```text
                               real token   garbage token   no auth header
@@ -28,6 +40,11 @@ POST /issues/998/dependencies/blocked_by
 
 A missing or invalid credential would answer `401`, and none of these does.
 `GET /user` with a garbage token and with no `Authorization` header re-checked 2026-12-08.
+
+The login alone cannot show a replacement, since a valid token of the same account passed through would name it too; the response headers can.
+In aunger/dot-and-tilde#92, reads (2026-12-08) and writes (2026-12-09) each drew the same `X-OAuth-Client-Id`, token expiry and rate-limit counter whether sent with the real token, a garbage one or none: the proxy replaced even a valid token.
+The replacement is scoped: on a git path to a public repository outside the session, the proxy passed the header through unchanged, and GitHub accepted `GITHUB_TOKEN` and answered the garbage token `401` (#92).
+So a 401 in a session is not about `GITHUB_TOKEN` on a session repository's API path, but can be on a path the proxy passes through.
 
 What follows from it:
 
@@ -119,7 +136,7 @@ It does not write related links until aunger/dot-and-tilde#91 lands; until then,
 
 Everything this skill leaves open, gathered from the sections above:
 
-- What `GITHUB_TOKEN` holds. Settling it would mean bypassing the proxy, which session instructions forbid.
+- What identity and permissions `GITHUB_TOKEN` has. The pass-through path in #92 answers only accepted or rejected, and settling it otherwise would mean bypassing the proxy, which session instructions forbid.
 - Which account a GitHub MCP tool write lands as today.
 - The cause of a 403 on a `POST` to the blocking-link or sub-issue endpoints.
 - For `relates_to`: the `DELETE`, pull requests and other repositories' issues as operands, and an issue number sent as `issue_id`.
