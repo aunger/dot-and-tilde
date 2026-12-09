@@ -627,6 +627,67 @@ class TestSessionProxy(unittest.TestCase):
         self.assertEqual(opener.requests[0].get_header("Authorization"), "Bearer t0ken")
 
 
+PROXY_DOCS = "https://docs.anthropic.com/en/docs/claude-code"
+GITHUB_DOCS = "https://docs.github.com/rest"
+PROXY_REFUSED = "session's proxy refused the request, so no change to GITHUB_TOKEN helps"
+GITHUB_REFUSED = "GitHub refused the request with the credential the Claude Code session's proxy"
+SKILL = "github-supplement:github-api-in-session"
+
+
+class TestSessionRefusals(unittest.TestCase):
+    """A 401 or 403 in a session is not about GITHUB_TOKEN, and must not say it is."""
+
+    def describe(self, status, message, documentation_url, env=IN_SESSION):
+        payload = {"message": message, "documentation_url": documentation_url}
+        with patch.dict(os.environ, env):
+            return lgi._describe_failure(status, payload, "")
+
+    def test_a_proxy_refusal_says_no_token_change_helps(self):
+        for status in (401, 403):
+            with self.subTest(status=status):
+                line = self.describe(status, "sessions are bound to their repositories", PROXY_DOCS)
+                self.assertIn(PROXY_REFUSED, line)
+                self.assertNotIn("check that GITHUB_TOKEN", line)
+
+    def test_a_proxy_refusal_is_not_read_as_a_missing_link(self):
+        line = self.describe(403, "Resource not accessible by integration", PROXY_DOCS)
+        self.assertIn(PROXY_REFUSED, line)
+        self.assertNotIn("does not exist", line)
+
+    def test_a_github_refusal_names_the_proxy_credential_and_the_skill(self):
+        for status in (401, 403):
+            with self.subTest(status=status):
+                line = self.describe(status, "Bad credentials", GITHUB_DOCS)
+                self.assertIn(GITHUB_REFUSED, line)
+                self.assertIn(SKILL, line)
+                self.assertNotIn("set and valid", line)
+
+    def test_the_relationship_403_still_leads_with_the_missing_link(self):
+        line = self.describe(403, "Resource not accessible by integration", GITHUB_DOCS)
+        self.assertIn("does not exist", line)
+        self.assertIn("403 (not 404)", line)
+        self.assertIn(GITHUB_REFUSED, line)
+        self.assertLess(line.index("does not exist"), line.index(GITHUB_REFUSED))
+        self.assertNotIn("issues: write", line)
+        self.assertNotIn("token lacks permission", line)
+
+    def test_outside_a_session_the_token_wording_stays(self):
+        line = self.describe(401, "Bad credentials", PROXY_DOCS, env={})
+        self.assertIn("check that GITHUB_TOKEN is set and valid", line)
+        self.assertNotIn("proxy", line)
+        line = self.describe(403, "Resource not accessible by integration", GITHUB_DOCS, env={})
+        self.assertIn("issues: write", line)
+        self.assertNotIn("proxy", line)
+
+    def test_a_refusal_reaches_the_report_through_api(self):
+        body = json.dumps({"message": "Not permitted", "documentation_url": PROXY_DOCS})
+        opener = FakeOpener(http_error(403, body))
+        with patch.object(lgi, "_OPENER", opener), patch.dict(os.environ, IN_SESSION):
+            with self.assertRaises(lgi.ApiError) as caught:
+                lgi.api("POST", "/repos/o/r/issues/1/dependencies/blocked_by", "", {"issue_id": 2})
+        self.assertIn(PROXY_REFUSED, caught.exception.message)
+
+
 # ---------------------------------------------------------------------------
 # show
 # ---------------------------------------------------------------------------

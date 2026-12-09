@@ -31,6 +31,23 @@ import verify_github_write as vgw
 PLUGIN_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 MIDDLE_DOT = "·"
 
+# The variables that mark a Claude Code session, whose proxy supplies the
+# credential. Every test runs outside a session unless it patches these in,
+# whatever session the tests themselves run in.
+SESSION_VARIABLES = ("CLAUDE_CODE_REMOTE", "HTTPS_PROXY", "https_proxy")
+IN_SESSION = {"CLAUDE_CODE_REMOTE": "true", "HTTPS_PROXY": "http://proxy.invalid:3128"}
+_outside_session = patch.dict(os.environ)
+
+
+def setUpModule():
+    _outside_session.start()
+    for name in SESSION_VARIABLES:
+        os.environ.pop(name, None)
+
+
+def tearDownModule():
+    _outside_session.stop()
+
 
 def payload(tool_name, tool_input, tool_response=None, session_id="test-session"):
     """Return a PostToolUse-shaped hook payload."""
@@ -467,6 +484,74 @@ class TestFetchStored(unittest.TestCase):
         with patch.dict(os.environ, {"GITHUB_TOKEN": ""}, clear=False):
             vgw.fetch_stored("https://api.github.com/x", opener)
         self.assertNotIn("Authorization", opener.requests[0].headers)
+
+
+def http_error_with_body(code, documentation_url):
+    """An HTTPError carrying a GitHub-shaped error body."""
+    body = json.dumps({"message": "refused", "documentation_url": documentation_url})
+    return urllib.error.HTTPError(
+        "https://api.github.com/x", code, "boom", {}, io.BytesIO(body.encode("utf-8"))
+    )
+
+
+PROXY_DOCS = "https://docs.anthropic.com/en/docs/claude-code"
+GITHUB_DOCS = "https://docs.github.com/rest"
+
+
+class TestSessionProxy(unittest.TestCase):
+    """In a Claude Code session the proxy supplied the credential, not GITHUB_TOKEN."""
+
+    def setUp(self):
+        patcher = patch.object(vgw.time, "sleep")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def unverifiable(self, error, env):
+        with patch.dict(os.environ, env):
+            with self.assertRaises(vgw.Unverifiable) as caught:
+                vgw.fetch_stored("https://api.github.com/x", FakeOpener(error))
+        return str(caught.exception)
+
+    def test_a_proxy_refusal_says_no_token_change_helps(self):
+        message = self.unverifiable(http_error_with_body(403, PROXY_DOCS), IN_SESSION)
+        self.assertIn("HTTP 403", message)
+        self.assertIn("session's proxy refused the request", message)
+        self.assertIn("no change to GITHUB_TOKEN helps", message)
+        self.assertNotIn("unauthenticated", message)
+
+    def test_a_github_refusal_names_the_proxy_credential_and_the_skill(self):
+        for code in (401, 403):
+            for token in ("", "t"):
+                with self.subTest(code=code, token=token):
+                    env = dict(IN_SESSION, GITHUB_TOKEN=token)
+                    message = self.unverifiable(http_error_with_body(code, GITHUB_DOCS), env)
+                    self.assertIn("credential the Claude Code session's proxy supplied", message)
+                    self.assertIn("github-supplement:github-api-in-session", message)
+                    self.assertNotIn("unauthenticated", message)
+
+    def test_a_refusal_with_no_body_is_github_s(self):
+        message = self.unverifiable(http_error(403), IN_SESSION)
+        self.assertIn("credential the Claude Code session's proxy supplied", message)
+
+    def test_other_failures_do_not_call_a_tokenless_read_unauthenticated(self):
+        message = self.unverifiable(http_error(500), dict(IN_SESSION, GITHUB_TOKEN=""))
+        self.assertEqual(message, "GET https://api.github.com/x returned HTTP 500")
+
+    def test_outside_a_session_the_proxy_body_does_not_change_the_wording(self):
+        message = self.unverifiable(http_error_with_body(403, PROXY_DOCS), {"GITHUB_TOKEN": ""})
+        self.assertIn("no GITHUB_TOKEN", message)
+        self.assertNotIn("proxy", message)
+
+    def test_an_unseen_pending_review_names_the_proxy_credential_as_the_reader(self):
+        listing = [{"id": 1, "state": "COMMENTED"}]
+        with patch.dict(os.environ, IN_SESSION):
+            with self.assertRaises(vgw.Unverifiable) as caught:
+                vgw._pending_review(listing)
+        self.assertIn("credential the Claude Code session's proxy supplied", str(caught.exception))
+        self.assertNotIn("GITHUB_TOKEN", str(caught.exception))
+        with self.assertRaises(vgw.Unverifiable) as caught:
+            vgw._pending_review(listing)
+        self.assertIn("GITHUB_TOKEN's account", str(caught.exception))
 
 
 # ---------------------------------------------------------------------------

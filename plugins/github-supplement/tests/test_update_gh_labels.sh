@@ -40,6 +40,10 @@
 #   (t) In a session, GITHUB_TOKEN set -> still sent
 #   (u) CLAUDE_CODE_REMOTE=true with no proxy variable -> not a session, so a
 #       missing GITHUB_TOKEN is still an error
+#   (v) In a session, --remove 403 whose documentation_url is on
+#       docs.anthropic.com -> the proxy refused, no token change helps
+#   (w) In a session, --add 401 from GitHub -> GitHub refused the proxy's
+#       credential, names the github-api-in-session skill, not GITHUB_TOKEN
 #
 # Every case runs outside a Claude Code session unless it says otherwise,
 # whatever session the tests themselves run in.
@@ -405,6 +409,38 @@ run aunger gallery-button-for-pixel-camera 710 --remove orchestrate
 if [[ "$RC" -eq 1 ]]; then pass "missing GITHUB_TOKEN exits 1"; else fail "expected exit 1, got $RC"; fi
 if echo "$ERR" | grep -q "GITHUB_TOKEN"; then pass "error mentions GITHUB_TOKEN"; else fail "expected GITHUB_TOKEN error, got: $ERR"; fi
 if [[ ! -s "$CURL_LOG" ]]; then pass "curl not invoked"; else fail "curl was unexpectedly invoked: $(cat "$CURL_LOG")"; fi
+
+# ── (v) In a session, the proxy's own 403 on --remove ──────────────────────
+echo ""
+echo "=== (v) in a session, --remove proxy 403 -> the proxy refused ==="
+reset
+enqueue 403 '{"message":"Access to this GitHub API path is not permitted through this proxy.","documentation_url":"https://docs.anthropic.com/en/docs/claude-code"}'
+RUN_ENV=("${IN_SESSION[@]}" GITHUB_TOKEN=fake-token)
+run aunger gallery-button-for-pixel-camera 710 --remove orchestrate
+if [[ "$RC" -eq 1 ]]; then pass "exits 1"; else fail "expected exit 1, got $RC"; fi
+if echo "$ERR" | grep -q "trying to remove label 'orchestrate' -- the Claude Code session's proxy refused the request, so no change to GITHUB_TOKEN helps"; then
+  pass "says the proxy refused and no token change helps"
+else
+  fail "expected the proxy-refused message, got: $ERR"
+fi
+if ! echo "$ERR" | grep -q "token lacks permission"; then pass "does not blame the token"; else fail "blamed the token: $ERR"; fi
+if echo "$ERR" | grep -q "not permitted through this proxy"; then pass "response body surfaced"; else fail "expected the body, got: $ERR"; fi
+
+# ── (w) In a session, GitHub's 401 on --add ──────────────────────────────────
+echo ""
+echo "=== (w) in a session, --add GitHub 401 -> GitHub refused the proxy's credential ==="
+reset
+enqueue 401 '{"message":"Bad credentials","documentation_url":"https://docs.github.com/rest"}'
+RUN_ENV=("${IN_SESSION[@]}" GITHUB_TOKEN=)
+run aunger gallery-button-for-pixel-camera 710 --add verified
+if [[ "$RC" -eq 1 ]]; then pass "exits 1"; else fail "expected exit 1, got $RC"; fi
+if echo "$ERR" | grep -q "unauthorized (HTTP 401) trying to add labels -- GitHub refused the request with the credential the Claude Code session's proxy supplied, not GITHUB_TOKEN"; then
+  pass "names the proxy's credential"
+else
+  fail "expected the GitHub-refused message, got: $ERR"
+fi
+if echo "$ERR" | grep -q "github-supplement:github-api-in-session"; then pass "names the skill"; else fail "expected the skill, got: $ERR"; fi
+if ! echo "$ERR" | grep -q "check that GITHUB_TOKEN"; then pass "does not blame the token"; else fail "blamed the token: $ERR"; fi
 
 # ── Summary ──────────────────────────────────────────────────────────────────
 echo ""
