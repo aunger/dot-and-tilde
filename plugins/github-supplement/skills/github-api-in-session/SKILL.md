@@ -133,7 +133,7 @@ Not verified: the `DELETE`; whether a pull request or an issue in another reposi
 
 ## What blocking links and sub-issues accept
 
-All of this section is recorded in #90.
+The probes and findings in this section are recorded in #90; what a number sent in place of an id draws is reasoned from them, not probed.
 
 Neither family accepts a pull request, on either side; all four positions answer `422`:
 
