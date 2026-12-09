@@ -18,10 +18,15 @@
 # Example (bin/ is on the Bash tool's PATH, so the script runs by bare name):
 #   delete_gh_comment.sh aunger gallery-button-for-pixel-camera 4940940270
 #
-# Required environment variables:
+# Environment variables:
 #   GITHUB_TOKEN   Token with permission to delete the comment (repo scope,
 #                  and either you authored the comment or you have
-#                  write/admin access to the repo)
+#                  write/admin access to the repo).
+#                  Required outside a Claude Code cloud session. In one
+#                  (CLAUDE_CODE_REMOTE is "true" and HTTPS_PROXY or
+#                  https_proxy is set) it is optional: the session's proxy
+#                  supplies the credential, and without a token no
+#                  Authorization header is sent.
 
 set -euo pipefail
 
@@ -39,9 +44,22 @@ OWNER="$1"
 REPO="$2"
 COMMENT_ID="$3"
 
-if [[ -z "${GITHUB_TOKEN:-}" ]]; then
+# session_proxy_present: whether this runs in a Claude Code cloud session,
+# whose proxy supplies its own credential on api.github.com calls for the
+# session's repositories. There GITHUB_TOKEN is optional.
+session_proxy_present() {
+  [[ "${CLAUDE_CODE_REMOTE:-}" == "true" && -n "${HTTPS_PROXY:-}${https_proxy:-}" ]]
+}
+
+if [[ -z "${GITHUB_TOKEN:-}" ]] && ! session_proxy_present; then
   echo "Error: GITHUB_TOKEN env var is not set." >&2
   exit 1
+fi
+
+# Without a token (only in a session), send no Authorization header at all.
+AUTH_HEADER=()
+if [[ -n "${GITHUB_TOKEN:-}" ]]; then
+  AUTH_HEADER=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
 fi
 
 if ! [[ "$COMMENT_ID" =~ ^[0-9]+$ ]]; then
@@ -66,7 +84,7 @@ trap 'rm -f "$BODY_FILE"' EXIT
 
 HTTP_STATUS="$(curl -sS -o "$BODY_FILE" -w '%{http_code}' \
   -X DELETE \
-  -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+  "${AUTH_HEADER[@]}" \
   -H "Accept: application/vnd.github+json" \
   -H "X-GitHub-Api-Version: 2022-11-28" \
   "$URL")"
