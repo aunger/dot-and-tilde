@@ -54,8 +54,23 @@ What follows from it:
   On 2026-12-09, in aunger/dot-and-tilde (#92), `curl` writes sent with the real token, a garbage one and none all landed as the repository owner, `aunger`, with the `claude` app badge (`performed_via_github_app.slug` is `claude`), under the same replaced credential as reads; a `curl` write and two `gh api` writes on 2026-12-08 had landed as `aunger` too.
   #90's record of `curl` and `urllib` writes landing as `claude[bot]` no longer holds; its record of GitHub MCP tool writes landing as the repository owner has not been re-checked.
   Read the `user` and `performed_via_github_app` fields of what a write returns rather than assuming.
-- GraphQL is refused as a whole: `gh api graphql` (2026-11-23, recorded in #90) and the `gh` subcommands built on it, such as `gh issue view` and `gh pr list` (2026-12-08), answer `HTTP 403: GitHub GraphQL is not available from Claude Code sessions; use the REST API`.
-  Use REST paths with `gh api repos/{owner}/{repo}/...`.
+- GraphQL is refused as a whole: `gh api graphql` (2026-11-23, recorded in #90) and the `gh` subcommands built on it, such as `gh issue view` and `gh pr list` (2026-12-08), answer HTTP 403 with a `docs.anthropic.com` `documentation_url`.
+  The refusal names REST routes, some of them proxy-only `/pulls/{n}/ccr/` routes, for operations that otherwise need GraphQL; its full message, from `gh api graphql -f query='{viewer{login}}'` on 2026-12-09:
+
+  ```text
+  GitHub GraphQL is not available from Claude Code sessions; use the REST API (gh api repos/{owner}/{repo}/...).
+  To open a pull request, where this session may: push the branch, then gh api repos/<owner>/<repo>/pulls
+  -f title='<title>' -f head='<branch>' -f base='<base branch>' -f body='<text>' (a draft: add -F draft=true).
+  For review threads, auto-merge, and draft/ready-for-review use the CCR routes on api.github.com:
+  GET /repos/{owner}/{repo}/pulls/{n}/ccr/review_threads,
+  POST /repos/{owner}/{repo}/pulls/{n}/ccr/comments/{comment_id}/resolve (or /unresolve),
+  PUT or DELETE /repos/{owner}/{repo}/pulls/{n}/ccr/auto_merge,
+  POST /repos/{owner}/{repo}/pulls/{n}/ccr/ready_for_review,
+  POST /repos/{owner}/{repo}/pulls/{n}/ccr/convert_to_draft.
+  ```
+
+  The message is one line; the breaks are added here.
+  None of the `ccr` routes has been exercised from this skill's probes.
 - The proxy refuses a request body that does not declare `Content-Type: application/json`: "Request bodies must declare Content-Type: application/json." (2026-12-08).
   `curl -d` sends form encoding unless told otherwise, so add the header.
 
