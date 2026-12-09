@@ -55,7 +55,7 @@ So a 401 in a session is not about `GITHUB_TOKEN` on a session repository's API 
 What follows from it:
 
 - `GET /user` proves nothing about a credential here: it names the same login when none is sent.
-- An error that blames the token, such as this plugin's helpers print on a 401 or 403 ("token lacks permission", "check that `GITHUB_TOKEN` is valid"), points at the wrong cause in a session.
+- An error that blames the token points at the wrong cause on a session repository's API path; this plugin's helpers no longer give one there (see "This plugin's helpers in a session").
 - A write lands as whatever account the proxy's credential belongs to, and that has changed.
   On 2026-12-09, in aunger/dot-and-tilde (#92), `curl` writes sent with the real token, a garbage one and none all landed as the repository owner, `aunger`, with the `claude` app badge (`performed_via_github_app.slug` is `claude`), under the same replaced credential as reads; a `curl` write and two `gh api` writes on 2026-12-08 had landed as `aunger` too.
   #90's record of `curl` and `urllib` writes landing as `claude[bot]` no longer holds; its record of GitHub MCP tool writes landing as the repository owner has not been re-checked.
@@ -154,6 +154,15 @@ Whether a number can coincide with a reachable issue's id, and so link the wrong
 
 `link_gh_issues.py`, on the Bash tool's `PATH` with this plugin, resolves references to database ids before it writes and refuses to move a sub-issue to a new parent unless `--replace-parent` is given; prefer it to hand-built requests for these two families.
 It does not write related links until aunger/dot-and-tilde#91 lands; until then, build `relates_to` requests by hand.
+
+## This plugin's helpers in a session
+
+`link_gh_issues.py`, `update_gh_labels.sh` and `delete_gh_comment.sh` check for the proxy with the test in "First, check that the proxy is present".
+When it is present, they run without `GITHUB_TOKEN` and send no `Authorization` header; a token that is set is still sent, and the proxy replaces it.
+Outside a session they still require `GITHUB_TOKEN`.
+
+In a session, their 401 and 403 messages do not blame the token.
+They tell a proxy refusal, whose `documentation_url` is on `docs.anthropic.com`, from a GitHub refusal, and name this skill.
 
 ## Not verified
 
