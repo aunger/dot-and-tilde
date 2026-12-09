@@ -64,3 +64,17 @@ fix would change intended behavior, require changes well outside the reviewed
 diff, or that you judge to be a false positive — note the skip rather than
 arguing with it. Finish with a brief summary of what was fixed and what was
 skipped (or confirm the code was already clean).
+
+## Single agent mode
+
+If the Agent tool isn't available in this context, the 4-agent fan-out can't
+run. Change the phases above as follows:
+
+- **Phase 1**: Instead of launching agents, review the diff against each angle
+  in turn yourself, in this same context, in one pass. Do not skip an angle
+  for lack of fan-out. Note each finding with the same `file`, `line`,
+  `summary` and cost.
+- **Phase 2**: There are no agents to wait for; start from the dedup. State
+  clearly in your summary that this was a single-pass review done without the
+  Agent tool, not the full 4-agent fan-out, so whoever reads it isn't misled
+  about what actually ran.

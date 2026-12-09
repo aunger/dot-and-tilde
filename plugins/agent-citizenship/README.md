@@ -6,7 +6,7 @@ Skills for working well in a shared repository, written for any project.
 | --- | --- |
 | [`code-edit`](skills/code-edit/SKILL.md) | Editing code: simple changes, commits split by concern, third-party pins, tests, and re-checking prose before finishing. |
 | [`pr-creation`](skills/pr-creation/SKILL.md) | Deciding whether to open a pull request, and writing its title and description. |
-| [`simplify`](skills/simplify/SKILL.md) | Reviewing changed code for reuse, simplification, efficiency and altitude cleanups. Extracted from Claude Code 2.1.340's built-in `/simplify`; [`single-agent.md`](skills/simplify/single-agent.md) is its text for a session without the Agent tool. |
+| [`simplify`](skills/simplify/SKILL.md) | Reviewing changed code for reuse, simplification, efficiency and altitude cleanups. Adapted from Claude Code 2.1.340's built-in `/simplify`, with its fan-out and single-agent texts in one file. |
 | [`writing`](skills/writing/SKILL.md) | Writing an issue description or a comment. |
 
 ## Using them in a project
