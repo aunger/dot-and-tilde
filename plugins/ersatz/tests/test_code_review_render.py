@@ -36,10 +36,7 @@ with open(os.path.join(HERE, "code_review_cases.json"), encoding="utf-8") as _f:
 
 
 def rendered(case):
-    options = dict(case["options"])
-    if isinstance(options.get("review_md"), list):
-        options["review_md"] = tuple(options["review_md"])
-    return render.render(case["arguments"].split(), **options)
+    return render.render(case["arguments"].split(), **case["options"])
 
 
 class CapturedPrompts(unittest.TestCase):
@@ -55,19 +52,10 @@ class CapturedPrompts(unittest.TestCase):
                 self.assertNotIn("{{", rendered(case))
 
     def test_every_part_is_used(self):
-        used = set()
-        real_part = render.part
-
-        def recording_part(name, **values):
-            used.add(name + ".md")
-            return real_part(name, **values)
-
-        render.part = recording_part
-        try:
+        with mock.patch.object(render, "part", wraps=render.part) as part:
             for case in CASES:
                 rendered(case)
-        finally:
-            render.part = real_part
+        used = {call.args[0] + ".md" for call in part.call_args_list}
         self.assertEqual(used, set(os.listdir(render.PARTS)))
 
 
@@ -90,9 +78,9 @@ class Repository(unittest.TestCase):
         self.commit("a.txt", "a\n")
 
     def git(self, *args):
-        subprocess.run(
+        return subprocess.run(
             ("git", "-c", "user.name=t", "-c", "user.email=t@example.com") + args,
-            check=True, capture_output=True)
+            check=True, capture_output=True, text=True).stdout.strip()
 
     def commit(self, name, text):
         with open(name, "w", encoding="utf-8") as f:
@@ -143,9 +131,7 @@ class Repository(unittest.TestCase):
     def test_review_md_on_the_default_branch_is_followed(self):
         self.commit("ReView.md", "rules\n")
         self.with_default_branch()
-        commit = subprocess.run(
-            ("git", "rev-parse", "origin/HEAD"), check=True, capture_output=True, text=True
-        ).stdout.strip()
+        commit = self.git("rev-parse", "origin/HEAD")
         self.assertEqual(render.inspect_repository(), (False, (commit, "ReView.md")))
 
     def test_review_md_off_the_default_branch_is_left_out(self):
@@ -191,17 +177,12 @@ class Repository(unittest.TestCase):
 
 class CommandLine(unittest.TestCase):
     def run_main(self, *argv, effort=None):
-        saved = os.environ.pop("CLAUDE_EFFORT", None)
-        if effort:
-            os.environ["CLAUDE_EFFORT"] = effort
         out = io.StringIO()
-        try:
-            with contextlib.redirect_stdout(out):
-                render.main(list(argv))
-        finally:
+        with mock.patch.dict(os.environ), contextlib.redirect_stdout(out):
             os.environ.pop("CLAUDE_EFFORT", None)
-            if saved is not None:
-                os.environ["CLAUDE_EFFORT"] = saved
+            if effort:
+                os.environ["CLAUDE_EFFORT"] = effort
+            render.main(list(argv))
         return out.getvalue()
 
     def test_arguments_as_one_string_or_several(self):
