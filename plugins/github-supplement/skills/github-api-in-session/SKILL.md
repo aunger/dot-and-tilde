@@ -1,6 +1,6 @@
 ---
 name: github-api-in-session
-description: How GitHub's REST API behaves inside a Claude Code cloud session, where a proxy replaces GITHUB_TOKEN with its own credential, so GET /user proves nothing and a write lands as the proxy's account; first check that the proxy is present, since the plugin also loads in local sessions, where a 401 is a real token problem; a 403 can come from the proxy, or from GitHub about an operand that does not exist; related links live under relates_to; blocking links and sub-issues refuse pull requests and take database ids. Use when a GitHub REST call answers 401 (to tell a session's from a real token problem), 403 or 422, when judging which account a write lands as, or before reading or writing issue dependencies, sub-issues or related links.
+description: How GitHub's REST API behaves inside a Claude Code cloud session, where a proxy replaces GITHUB_TOKEN with its own credential, so GET /user proves nothing and a write lands as the proxy's account; first check that the proxy is present, since the plugin also loads in local sessions, where a 401 is a real token problem; a 403 or 415 can come from the proxy, and a 403 from GitHub can be about an operand that does not exist; related links live under relates_to; blocking links and sub-issues refuse pull requests and take database ids. Use when a GitHub REST call answers 401 (to tell a session's from a real token problem), 403, 415 or 422, when judging which account a write lands as, or before reading or writing issue dependencies, sub-issues or related links.
 ---
 
 # GitHub's REST API in a Claude Code session
@@ -71,16 +71,17 @@ What follows from it:
 
   The message is one line; the breaks are added here.
   None of the `ccr` routes has been exercised from this skill's probes.
-- The proxy refuses a request body that does not declare `Content-Type: application/json`: "Request bodies must declare Content-Type: application/json." (2026-12-08).
+- The proxy refuses a request body that does not declare `Content-Type: application/json` with HTTP 415, not 403: "Request bodies must declare Content-Type: application/json. Resend the JSON body with that header." (2026-12-08; status and text re-checked 2026-12-09 with a form-encoded `POST /markdown`, which writes nothing).
+  Its `documentation_url` is on `docs.anthropic.com`, so the test in the next section tells it from GitHub's answers too.
   `curl -d` sends form encoding unless told otherwise, so add the header.
 
-## Tell the proxy's 403 from GitHub's
+## Tell the proxy's refusals from GitHub's
 
-The proxy refuses some whole API paths itself, before GitHub sees the request.
+The proxy refuses some requests itself, before GitHub sees them: whole API paths and GraphQL with a 403, and a body without a JSON `Content-Type` with a 415.
 Read the `documentation_url` in the error body; the message text varies from path to path, so do not match on it:
 
-- `docs.anthropic.com`: the proxy refused the path.
-  No change of token or permission will help; use a repository-scoped endpoint, or do without.
+- `docs.anthropic.com`: the proxy refused the request.
+  No change of token or permission will help: for a refused path, use a repository-scoped endpoint or do without; for GraphQL, use the routes its message names; for a 415, add the header.
   Refused this way: `/installation/repositories` and `/user/repos` (recorded in #90), `/notifications` ("This GitHub API path is not available: sessions are bound to their configured repositories.") and `/repos/{owner}/{repo}/collaborators` ("Access to this GitHub API path is not permitted through this proxy."), the last two re-checked 2026-12-08.
 - `docs.github.com`: GitHub answered; read the next section before concluding the credential lacks a permission.
 

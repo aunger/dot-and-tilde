@@ -17,7 +17,7 @@ Each script's header documents its arguments and exit codes.
 
 ## Skill
 
-[`github-api-in-session`](skills/github-api-in-session/SKILL.md) records how GitHub's REST API behaves inside a Claude Code cloud session: how to tell whether the proxy is present; that it replaces `GITHUB_TOKEN` with its own credential, so a write lands as that credential's account; how to tell the proxy's 403 from GitHub's; and what the issue-relationship endpoints accept.
+[`github-api-in-session`](skills/github-api-in-session/SKILL.md) records how GitHub's REST API behaves inside a Claude Code cloud session: how to tell whether the proxy is present; that it replaces `GITHUB_TOKEN` with its own credential, so a write lands as that credential's account; how to tell the proxy's refusals from GitHub's; and what the issue-relationship endpoints accept.
 An agent loads it on demand, when a GitHub call fails or before it writes issue links, so sessions that never need it pay nothing for it.
 A project that installs the plugin needs no copy of these findings in its own files.
 
