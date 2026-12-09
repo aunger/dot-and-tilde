@@ -51,9 +51,9 @@ What follows from it:
 - `GET /user` proves nothing about a credential here: it names the same login when none is sent.
 - An error that blames the token, such as this plugin's helpers print on a 401 or 403 ("token lacks permission", "check that `GITHUB_TOKEN` is valid"), points at the wrong cause in a session.
 - A write lands as whatever account the proxy's credential belongs to, and that has changed.
-  #90 records `curl` and `urllib` writes landing as `claude[bot]` and GitHub MCP tool writes as the repository owner.
-  On 2026-12-08, in aunger/dot-and-tilde, a `curl` write and two `gh api` writes all landed as the repository owner, `aunger`; MCP writes were not checked that day.
-  Read the `user` field of what a write returns rather than assuming either.
+  On 2026-12-09, in aunger/dot-and-tilde (#92), `curl` writes sent with the real token, a garbage one and none all landed as the repository owner, `aunger`, with the `claude` app badge (`performed_via_github_app.slug` is `claude`), under the same replaced credential as reads; a `curl` write and two `gh api` writes on 2026-12-08 had landed as `aunger` too.
+  #90's record of `curl` and `urllib` writes landing as `claude[bot]` no longer holds; its record of GitHub MCP tool writes landing as the repository owner has not been re-checked.
+  Read the `user` and `performed_via_github_app` fields of what a write returns rather than assuming.
 - GraphQL is refused as a whole: `gh api graphql` (2026-11-23, recorded in #90) and the `gh` subcommands built on it, such as `gh issue view` and `gh pr list` (2026-12-08), answer `HTTP 403: GitHub GraphQL is not available from Claude Code sessions; use the REST API`.
   Use REST paths with `gh api repos/{owner}/{repo}/...`.
 - The proxy refuses a request body that does not declare `Content-Type: application/json`: "Request bodies must declare Content-Type: application/json." (2026-12-08).
