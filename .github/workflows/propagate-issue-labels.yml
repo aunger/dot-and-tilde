@@ -7,7 +7,7 @@ name: Propagate issue labels to linked PR
 # already carries is skipped; the action's action.yml gives the exact rules.
 #
 # `excluded-labels` are never copied: the orchestrate protocol's six labels,
-# which an issue and its pull request carry separately, and the four
+# which an issue and its pull request carry separately, and the
 # "plugin: ..." labels, which label-by-files.yml decides from the changed
 # files. `exclusive-sets` and `exclusive-prefixes` are
 # administrative-merge-holds.yml's. reconcile-issue-labels.yml takes the same

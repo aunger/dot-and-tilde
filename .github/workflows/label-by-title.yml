@@ -6,7 +6,7 @@ name: Label issue/PR by title
 # alternatives, matched case-insensitively; the action's action.yml gives the
 # format. Labels are only added, never removed.
 #
-# `skip-on-pull-requests` keeps the four "plugin: ..." labels off pull
+# `skip-on-pull-requests` keeps the "plugin: ..." labels off pull
 # requests: label-by-files.yml decides them there from the changed files, so
 # the two never race for the same label. tests/test_workflow_tables.py checks
 # that the two tables, and propagate-issue-labels.yml's `excluded-labels`,
