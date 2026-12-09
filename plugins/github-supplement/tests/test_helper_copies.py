@@ -15,6 +15,11 @@ from. The helpers are copies of aunger/vcs-automation's shared/, which this
 test does not reach; vcs-automation's shared/test_plugin_copies.py compares
 them, and the byline pattern BYLINE_RE in verify_github_write.py, with its own
 at a commit of this repository it pins.
+
+The two scripts also share session_proxy_present(), refused_by_session_proxy()
+and session_refusal(), which decide and word what a Claude Code session's proxy
+changes about a refused call. Those are this plugin's own, with no copy in
+vcs-automation, and this test compares them too.
 """
 
 import ast
@@ -32,6 +37,9 @@ COPIES = {
     "github_headers": (LINK, VERIFY),
     "_after_https_scheme": (LINK, VERIFY, CI_MONITOR),
     "https_request": (LINK, VERIFY),
+    "session_proxy_present": (LINK, VERIFY),
+    "refused_by_session_proxy": (LINK, VERIFY),
+    "session_refusal": (LINK, VERIFY),
 }
 
 

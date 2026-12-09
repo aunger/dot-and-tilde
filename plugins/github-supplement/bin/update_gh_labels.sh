@@ -122,8 +122,20 @@ if [[ -n "${GITHUB_TOKEN:-}" ]]; then
 fi
 
 # refused <status> <action> <body-file>: report a 401 or 403 on <action>.
+# In a session the proxy, not GITHUB_TOKEN, supplied the credential, so the
+# report names whichever of the proxy or GitHub refused, by the body's
+# documentation_url.
 refused() {
-  if [[ "$1" == 403 ]]; then
+  if session_proxy_present; then
+    local word=unauthorized
+    if [[ "$1" == 403 ]]; then word=forbidden; fi
+    if grep -Eq '"documentation_url"[[:space:]]*:[[:space:]]*"https?://docs\.anthropic\.com[/"]' "$3"; then
+      echo "Error: ${word} (HTTP $1) trying to $2 -- the Claude Code session's proxy refused the request, so no change to GITHUB_TOKEN helps." >&2
+    else
+      echo "Error: ${word} (HTTP $1) trying to $2 -- GitHub refused the request with the credential the Claude Code session's proxy supplied, not GITHUB_TOKEN; see the github-supplement:github-api-in-session skill." >&2
+    fi
+    if [[ -s "$3" ]]; then cat "$3" >&2; fi
+  elif [[ "$1" == 403 ]]; then
     echo "Error: forbidden -- token lacks permission to $2." >&2
     if [[ -s "$3" ]]; then cat "$3" >&2; fi
   else

@@ -106,6 +106,7 @@ import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 API_ROOT = "https://api.github.com"
@@ -129,6 +130,29 @@ def session_proxy_present() -> bool:
     """
     return os.environ.get("CLAUDE_CODE_REMOTE") == "true" and bool(
         os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
+    )
+
+
+def refused_by_session_proxy(payload: object) -> bool:
+    """Whether an error body is the session proxy's own refusal rather than GitHub's.
+
+    The proxy answers some paths itself, before GitHub sees them, with a
+    `documentation_url` on docs.anthropic.com instead of docs.github.com.
+    """
+    url = payload.get("documentation_url") if isinstance(payload, dict) else None
+    return isinstance(url, str) and urllib.parse.urlsplit(url).hostname == "docs.anthropic.com"
+
+
+def session_refusal(payload: object) -> str:
+    """Say who refused a 401 or 403 that the session's proxy carried, and what helps."""
+    if refused_by_session_proxy(payload):
+        return (
+            "the Claude Code session's proxy refused the request, so no change to "
+            "GITHUB_TOKEN helps"
+        )
+    return (
+        "GitHub refused the request with the credential the Claude Code session's proxy "
+        "supplied, not GITHUB_TOKEN; see the github-supplement:github-api-in-session skill"
     )
 
 
@@ -324,21 +348,31 @@ def _describe_failure(status: int, payload: object, raw: str, fallback: str = ""
     if not message:
         message = raw.strip()[:200] or fallback or f"HTTP {status}"
 
+    # In a Claude Code session the proxy, not GITHUB_TOKEN, supplied the
+    # credential, so a refusal there must not send the reader to the token.
+    in_session = status in (401, 403) and session_proxy_present()
+    if in_session and refused_by_session_proxy(payload):
+        message += f"--{session_refusal(payload)}."
     # GitHub returns this one wording for two unrelated causes and distinguishes
     # neither. Naming the likelier one first matters: reading it as a permission
     # verdict sends the reader off to mint a token they already have.
-    if status in (401, 403) and "not accessible by integration" in message.lower():
+    elif status in (401, 403) and "not accessible by integration" in message.lower():
+        if in_session:
+            credential, then = "credential", f". If it does, {session_refusal(payload)}."
+        else:
+            credential, then = "token", ", then check that GITHUB_TOKEN has 'issues: write' here."
         message += (
             "--this usually means the link or issue the request names does not exist, "
-            "not that the token lacks permission: GitHub answers 403 (not 404) when asked "
-            "to remove a link that is not there. Check the link exists, then check that "
-            "GITHUB_TOKEN has 'issues: write' here."
+            f"not that the {credential} lacks permission: GitHub answers 403 (not 404) when asked "
+            f"to remove a link that is not there. Check the link exists{then}"
         )
     elif status in (301, 302, 303, 307, 308):
         message += (
             "--the owner or repository was redirected, which usually means it was renamed. "
             "Nothing was written; re-run with the current owner and repository."
         )
+    elif in_session:
+        message += f"--{session_refusal(payload)}."
     elif status == 401:
         message += "--check that GITHUB_TOKEN is set and valid."
     return f"HTTP {status}: {message}"
