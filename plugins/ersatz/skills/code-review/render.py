@@ -49,7 +49,7 @@ MAX_USUAL = (
     "user this; that opening line reaches them with the findings."
 )
 MAX_LAST_NUMBER = (
-    "Reporting up to {n} {noun}, the limit the user set last time with "
+    "Reporting up to {findings}, the limit the user set last time with "
     "`--max-findings`. "
 )
 MAX_LAST_ALL = (
@@ -216,6 +216,10 @@ def target_block(target, request, fix, comment):
     return out
 
 
+def findings(n):
+    return "%d %s" % (n, "finding" if n == 1 else "findings")
+
+
 def limit_values(body, limit):
     """Fill-ins for the places a body names the limit on findings."""
     if limit == "all":
@@ -225,14 +229,13 @@ def limit_values(body, limit):
         keep = "Keep every finding that survives. There is no maximum. "
     else:
         floor = min(FLOOR[body], max(1, limit // 2)) if body in FLOOR else None
-        noun = "finding" if limit == 1 else "findings"
-        label = "≤%d %s" % (limit, noun)
-        low_count = "at most **%d %s**" % (limit, noun)
+        label = "≤" + findings(limit)
+        low_count = "at most **%s**" % findings(limit)
         size = "of at most %d %s" % (limit, "object" if limit == 1 else "objects")
         keep = "If more than %d survive, keep the %d most\nsevere. " % (limit, limit)
     values = {"LIMIT_LABEL": label, "LOW_COUNT": low_count, "ARRAY_SIZE": size, "KEEP": keep}
     if floor:
-        values["FLOOR"] = "%d %s" % (floor, "finding" if floor == 1 else "findings")
+        values["FLOOR"] = findings(floor)
     return values
 
 
@@ -256,8 +259,7 @@ def render(words, agent=True, session_effort=None, last_level=None,
 
     if max_findings in ("unset", "ignored") and last_max_findings:
         limit = last_max_findings
-        last = MAX_LAST_ALL if limit == "all" else MAX_LAST_NUMBER.format(
-            n=limit, noun="finding" if limit == 1 else "findings")
+        last = MAX_LAST_ALL if limit == "all" else MAX_LAST_NUMBER.format(findings=findings(limit))
         ignored = MAX_IGNORED if max_findings == "ignored" else ""
         notes.append("(" + ignored + last + MAX_LAST_TAIL + ")")
     elif max_findings == "ignored":
@@ -272,10 +274,9 @@ def render(words, agent=True, session_effort=None, last_level=None,
     if target:
         notes.extend(target_block(target, request, fix, comment))
 
-    if body == "max" and not agent:
-        body = "max-no-agent"
+    name = "max-no-agent" if body == "max" and not agent else body
     out = "".join(note + "\n\n" for note in notes)
-    out += part(body, **limit_values(body.replace("-no-agent", ""), limit)) + "\n"
+    out += part(name, **limit_values(body, limit)) + "\n"
 
     # A REVIEW.md belongs to this checkout, so a review of another
     # repository's pull or merge request leaves it out.
