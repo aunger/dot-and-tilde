@@ -75,7 +75,12 @@ OTHER_HOST_PULL = re.compile(
 GITLAB_MERGE_REQUEST = re.compile(
     r"^(https?://[^/\s]+/[^?#\s]+?)/-/merge_requests/(\d+)(?:[/?#].*)?$"
 )
-GITLAB_COM_REMOTE = re.compile(r"^(?:https?://|ssh://git@|git@)gitlab\.com[:/]")
+# The built-in reads a remote as gitlab.com's when it is a URL with a lower-case
+# http, https, ssh or git scheme, any user and any port, or a git@host: address,
+# and the host is gitlab.com or www.gitlab.com in any letter case.
+GITLAB_COM_REMOTE = re.compile(
+    r"^(?:(?:https?|ssh|git)://(?:[^@/]*@)?(?i:(?:www\.)?gitlab\.com)(?::\d+)?/"
+    r"|git@(?i:(?:www\.)?gitlab\.com):)")
 
 
 def part(name, **values):

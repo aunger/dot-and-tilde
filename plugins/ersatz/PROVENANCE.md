@@ -61,7 +61,7 @@ Its prompt was found to depend on:
 - **`--fix` and `--comment`**, each adding a section, and each changing what the text says to do when a pull request's diff cannot be read.
 - **The target**, which is everything else typed.
   A number, `#`number or `!`number, or the URL of a GitHub pull request, a pull request on another GitHub host or a GitLab merge request, as its first word adds instructions for fetching that diff.
-- **The repository**: a remote on `gitlab.com` (`origin`, or the first remote without one) turns a bare number into a merge request and `--comment` into a GitLab note; a `REVIEW.md` at the root of origin's default branch, in any letter case, adds a section telling the reviewer to read it, and one committed where git does not know origin's default branch adds a note that it is not followed.
+- **The repository**: a remote on `gitlab.com` or `www.gitlab.com` (`origin`, or the first remote without one; an `http`, `https`, `ssh` or `git` URL with any user and port, or a `git@` address, as `render.py` describes) turns a bare number into a merge request and `--comment` into a GitLab note; a `REVIEW.md` at the root of origin's default branch, in any letter case, adds a section telling the reviewer to read it, and one committed where git does not know origin's default branch adds a note that it is not followed.
 
 The model (six were tried), the feature flags cached in a signed-in session against none, and `-p` against an interactive session left the text unchanged, except that every run after the first in one interactive session ended with one more newline.
 

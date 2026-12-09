@@ -105,7 +105,13 @@ class Repository(unittest.TestCase):
         self.assertEqual(render.inspect_repository(), (False, None))
 
     def test_gitlab_com_origin_over_https_and_ssh(self):
-        for url in ("https://gitlab.com/a/b.git", "git@gitlab.com:a/b.git"):
+        for url in ("https://gitlab.com/a/b.git", "git@gitlab.com:a/b.git",
+                    "https://user:token@gitlab.com/a/b.git", "ssh://gitlab.com/a/b.git",
+                    "ssh://user@gitlab.com/a/b.git", "ssh://git@gitlab.com:22/a/b.git",
+                    "https://gitlab.com:443/a/b.git", "git://gitlab.com/a/b.git",
+                    "http://gitlab.com/a/b", "https://GitLab.com/a/b.git",
+                    "https://www.gitlab.com/a/b.git", "git@GitLab.com:a/b.git",
+                    "git@www.gitlab.com:a/b.git", "https://u@www.GITLAB.COM:8443/a/b"):
             with self.subTest(url=url):
                 self.git("remote", "add", "origin", url)
                 self.assertTrue(render.inspect_repository()[0])
@@ -113,7 +119,9 @@ class Repository(unittest.TestCase):
 
     def test_other_hosts_are_not_gitlab(self):
         for url in ("https://github.com/a/b.git", "https://gitlab.example.com/a/b.git",
-                    "ssh://git@gitlab.corp.io:2222/a/b.git"):
+                    "ssh://git@gitlab.corp.io:2222/a/b.git", "gl@gitlab.com:a/b.git",
+                    "Git@gitlab.com:a/b.git", "gitlab.com:a/b.git", "HTTPS://gitlab.com/a/b.git",
+                    "https://notgitlab.com/a/b.git", "https://gitlab.com.evil.com/a/b.git"):
             with self.subTest(url=url):
                 self.git("remote", "add", "origin", url)
                 self.assertFalse(render.inspect_repository()[0])
