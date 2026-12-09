@@ -1,0 +1,1 @@
+If that leaves you without the diff, because a command was refused or failed, stop: post nothing, change no file, make no ReportFindings call, and reply with only this sentence, word for word, and no list of findings, not even an empty one: "Could not read {{WHAT}}: `{{CMD}}` was refused or failed, so nothing was reviewed."
