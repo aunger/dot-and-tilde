@@ -88,9 +88,14 @@ Exit codes:
     0   every requested link reached its goal state
     1   at least one did not (the failure is reported on stderr)
 
-Required environment variables:
+Environment variables:
     GITHUB_TOKEN   Token with `issues: write` on every repository written to.
                    Read access alone is enough for `show`.
+                   Required outside a Claude Code cloud session. In one
+                   (CLAUDE_CODE_REMOTE is "true" and HTTPS_PROXY or
+                   https_proxy is set) it is optional: the session's proxy
+                   supplies the credential, and without a token no
+                   Authorization header is sent.
 """
 
 import argparse
@@ -101,6 +106,7 @@ import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 API_ROOT = "https://api.github.com"
@@ -113,6 +119,41 @@ def github_headers(token: str) -> dict[str, str]:
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
     }
+
+
+def session_proxy_present() -> bool:
+    """Whether this runs in a Claude Code cloud session, behind the session's proxy.
+
+    That proxy supplies its own credential on api.github.com calls for the
+    session's repositories, so there GITHUB_TOKEN is optional and is not what
+    GitHub judged a refused call by.
+    """
+    return os.environ.get("CLAUDE_CODE_REMOTE") == "true" and bool(
+        os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
+    )
+
+
+def refused_by_session_proxy(payload: object) -> bool:
+    """Whether an error body is the session proxy's own refusal rather than GitHub's.
+
+    The proxy answers some paths itself, before GitHub sees them, with a
+    `documentation_url` on docs.anthropic.com instead of docs.github.com.
+    """
+    url = payload.get("documentation_url") if isinstance(payload, dict) else None
+    return isinstance(url, str) and urllib.parse.urlsplit(url).hostname == "docs.anthropic.com"
+
+
+def session_refusal(payload: object) -> str:
+    """Say who refused a 401 or 403 that the session's proxy carried, and what helps."""
+    if refused_by_session_proxy(payload):
+        return (
+            "the Claude Code session's proxy refused the request, so no change to "
+            "GITHUB_TOKEN helps"
+        )
+    return (
+        "GitHub refused the request with the credential the Claude Code session's proxy "
+        "supplied, not GITHUB_TOKEN; see the github-supplement:github-api-in-session skill"
+    )
 
 
 def _after_https_scheme(url: str) -> str:
@@ -307,21 +348,31 @@ def _describe_failure(status: int, payload: object, raw: str, fallback: str = ""
     if not message:
         message = raw.strip()[:200] or fallback or f"HTTP {status}"
 
+    # In a Claude Code session the proxy, not GITHUB_TOKEN, supplied the
+    # credential, so a refusal there must not send the reader to the token.
+    in_session = status in (401, 403) and session_proxy_present()
+    if in_session and refused_by_session_proxy(payload):
+        message += f"--{session_refusal(payload)}."
     # GitHub returns this one wording for two unrelated causes and distinguishes
     # neither. Naming the likelier one first matters: reading it as a permission
     # verdict sends the reader off to mint a token they already have.
-    if status in (401, 403) and "not accessible by integration" in message.lower():
+    elif status in (401, 403) and "not accessible by integration" in message.lower():
+        if in_session:
+            credential, then = "credential", f". If it does, {session_refusal(payload)}."
+        else:
+            credential, then = "token", ", then check that GITHUB_TOKEN has 'issues: write' here."
         message += (
             "--this usually means the link or issue the request names does not exist, "
-            "not that the token lacks permission: GitHub answers 403 (not 404) when asked "
-            "to remove a link that is not there. Check the link exists, then check that "
-            "GITHUB_TOKEN has 'issues: write' here."
+            f"not that the {credential} lacks permission: GitHub answers 403 (not 404) when asked "
+            f"to remove a link that is not there. Check the link exists{then}"
         )
     elif status in (301, 302, 303, 307, 308):
         message += (
             "--the owner or repository was redirected, which usually means it was renamed. "
             "Nothing was written; re-run with the current owner and repository."
         )
+    elif in_session:
+        message += f"--{session_refusal(payload)}."
     elif status == 401:
         message += "--check that GITHUB_TOKEN is set and valid."
     return f"HTTP {status}: {message}"
@@ -349,6 +400,9 @@ def api(method: str, path: str, token: str, body: dict | None = None) -> tuple[i
     url = f"{API_ROOT}{path}"
     data = json.dumps(body).encode() if body is not None else None
     headers = github_headers(token)
+    if not token:
+        # Only reachable in a session, whose proxy supplies the credential.
+        del headers["Authorization"]
     if data is not None:
         headers["Content-Type"] = "application/json"
 
@@ -853,7 +907,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
 
     token = os.environ.get("GITHUB_TOKEN", "")
-    if not token:
+    if not token and not session_proxy_present():
         print("Error: GITHUB_TOKEN env var is not set.", file=sys.stderr)
         return EXIT_FAILED
 

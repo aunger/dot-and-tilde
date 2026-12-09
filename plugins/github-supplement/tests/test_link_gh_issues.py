@@ -31,6 +31,23 @@ import link_gh_issues as lgi
 OWNER = "aunger"
 REPO = "gallery-button-for-pixel-camera"
 
+# The variables that mark a Claude Code session, whose proxy supplies the
+# credential. Every test runs outside a session unless it patches these in,
+# whatever session the tests themselves run in.
+SESSION_VARIABLES = ("CLAUDE_CODE_REMOTE", "HTTPS_PROXY", "https_proxy")
+IN_SESSION = {"CLAUDE_CODE_REMOTE": "true", "HTTPS_PROXY": "http://proxy.invalid:3128"}
+_outside_session = patch.dict(os.environ)
+
+
+def setUpModule():
+    _outside_session.start()
+    for name in SESSION_VARIABLES:
+        os.environ.pop(name, None)
+
+
+def tearDownModule():
+    _outside_session.stop()
+
 
 def issue_payload(number, id_=None, title=None, state="open", pull_request=False):
     payload = {
@@ -228,9 +245,11 @@ class FakeOpener:
     def __init__(self, *answers):
         self.answers = list(answers)
         self.calls = []
+        self.requests = []
 
     def open(self, request, timeout=None):
         self.calls.append((request.get_method(), request.full_url))
+        self.requests.append(request)
         answer = self.answers.pop(0)
         if isinstance(answer, Exception):
             raise answer
@@ -506,6 +525,15 @@ class TestGuards(unittest.TestCase):
         self.assertIn("GITHUB_TOKEN", err)
         self.assertEqual(fake.calls, [])
 
+    def test_missing_token_is_still_an_error_with_no_proxy_variable(self):
+        """CLAUDE_CODE_REMOTE alone does not say a proxy carries the calls."""
+        fake = FakeApi(two_issues())
+        with patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "true"}):
+            code, _, err = run(["add", OWNER, REPO, "42", "--blocked-by", "17"], fake, token="")
+        self.assertEqual(code, 1)
+        self.assertIn("GITHUB_TOKEN", err)
+        self.assertEqual(fake.calls, [])
+
     def test_an_unknown_issue_is_reported_and_fails(self):
         fake = FakeApi(two_issues())
         code, _, err = run(["add", OWNER, REPO, "42", "--blocked-by", "999"], fake)
@@ -552,6 +580,112 @@ class TestGuards(unittest.TestCase):
         # The permission cause is still offered, but second.
         self.assertIn("issues: write", err)
         self.assertLess(err.index("does not exist"), err.index("issues: write"))
+
+
+# ---------------------------------------------------------------------------
+# A Claude Code session, whose proxy supplies the credential
+# ---------------------------------------------------------------------------
+
+
+class TestSessionProxy(unittest.TestCase):
+    def test_the_proxy_is_present_only_with_both_variables(self):
+        cases = [
+            ({"CLAUDE_CODE_REMOTE": "true", "HTTPS_PROXY": "http://p:1"}, True),
+            ({"CLAUDE_CODE_REMOTE": "true", "https_proxy": "http://p:1"}, True),
+            ({"CLAUDE_CODE_REMOTE": "true", "HTTPS_PROXY": ""}, False),
+            ({"CLAUDE_CODE_REMOTE": "true"}, False),
+            ({"CLAUDE_CODE_REMOTE": "1", "HTTPS_PROXY": "http://p:1"}, False),
+            ({"HTTPS_PROXY": "http://p:1"}, False),
+        ]
+        for env, present in cases:
+            with self.subTest(env=env), patch.dict(os.environ, env):
+                self.assertIs(lgi.session_proxy_present(), present)
+
+    def test_a_missing_token_is_not_an_error_in_a_session(self):
+        for token_env in ({"GITHUB_TOKEN": ""}, {}):
+            with self.subTest(token_env=token_env):
+                fake = FakeApi(two_issues())
+                out, err = io.StringIO(), io.StringIO()
+                with patch.object(lgi, "api", fake), patch.dict(os.environ, IN_SESSION):
+                    os.environ.pop("GITHUB_TOKEN", None)
+                    os.environ.update(token_env)
+                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                        code = lgi.main(["add", OWNER, REPO, "42", "--blocked-by", "17"])
+                self.assertEqual(code, 0, err.getvalue())
+                self.assertIn("Linked:", out.getvalue())
+
+    def test_without_a_token_no_authorization_header_is_sent(self):
+        opener = FakeOpener(FakeResponse(200, '{"id": 1}'))
+        with patch.object(lgi, "_OPENER", opener), patch.dict(os.environ, IN_SESSION):
+            lgi.api("GET", "/repos/o/r/issues/1", "")
+        self.assertIsNone(opener.requests[0].get_header("Authorization"))
+
+    def test_a_token_is_still_sent_in_a_session(self):
+        opener = FakeOpener(FakeResponse(200, '{"id": 1}'))
+        with patch.object(lgi, "_OPENER", opener), patch.dict(os.environ, IN_SESSION):
+            lgi.api("GET", "/repos/o/r/issues/1", "t0ken")
+        self.assertEqual(opener.requests[0].get_header("Authorization"), "Bearer t0ken")
+
+
+PROXY_DOCS = "https://docs.anthropic.com/en/docs/claude-code"
+GITHUB_DOCS = "https://docs.github.com/rest"
+PROXY_REFUSED = "session's proxy refused the request, so no change to GITHUB_TOKEN helps"
+GITHUB_REFUSED = "GitHub refused the request with the credential the Claude Code session's proxy"
+SKILL = "github-supplement:github-api-in-session"
+
+
+class TestSessionRefusals(unittest.TestCase):
+    """A 401 or 403 in a session is not about GITHUB_TOKEN, and must not say it is."""
+
+    def describe(self, status, message, documentation_url, env=IN_SESSION):
+        payload = {"message": message, "documentation_url": documentation_url}
+        with patch.dict(os.environ, env):
+            return lgi._describe_failure(status, payload, "")
+
+    def test_a_proxy_refusal_says_no_token_change_helps(self):
+        for status in (401, 403):
+            with self.subTest(status=status):
+                line = self.describe(status, "sessions are bound to their repositories", PROXY_DOCS)
+                self.assertIn(PROXY_REFUSED, line)
+                self.assertNotIn("check that GITHUB_TOKEN", line)
+
+    def test_a_proxy_refusal_is_not_read_as_a_missing_link(self):
+        line = self.describe(403, "Resource not accessible by integration", PROXY_DOCS)
+        self.assertIn(PROXY_REFUSED, line)
+        self.assertNotIn("does not exist", line)
+
+    def test_a_github_refusal_names_the_proxy_credential_and_the_skill(self):
+        for status in (401, 403):
+            with self.subTest(status=status):
+                line = self.describe(status, "Bad credentials", GITHUB_DOCS)
+                self.assertIn(GITHUB_REFUSED, line)
+                self.assertIn(SKILL, line)
+                self.assertNotIn("set and valid", line)
+
+    def test_the_relationship_403_still_leads_with_the_missing_link(self):
+        line = self.describe(403, "Resource not accessible by integration", GITHUB_DOCS)
+        self.assertIn("does not exist", line)
+        self.assertIn("403 (not 404)", line)
+        self.assertIn(GITHUB_REFUSED, line)
+        self.assertLess(line.index("does not exist"), line.index(GITHUB_REFUSED))
+        self.assertNotIn("issues: write", line)
+        self.assertNotIn("token lacks permission", line)
+
+    def test_outside_a_session_the_token_wording_stays(self):
+        line = self.describe(401, "Bad credentials", PROXY_DOCS, env={})
+        self.assertIn("check that GITHUB_TOKEN is set and valid", line)
+        self.assertNotIn("proxy", line)
+        line = self.describe(403, "Resource not accessible by integration", GITHUB_DOCS, env={})
+        self.assertIn("issues: write", line)
+        self.assertNotIn("proxy", line)
+
+    def test_a_refusal_reaches_the_report_through_api(self):
+        body = json.dumps({"message": "Not permitted", "documentation_url": PROXY_DOCS})
+        opener = FakeOpener(http_error(403, body))
+        with patch.object(lgi, "_OPENER", opener), patch.dict(os.environ, IN_SESSION):
+            with self.assertRaises(lgi.ApiError) as caught:
+                lgi.api("POST", "/repos/o/r/issues/1/dependencies/blocked_by", "", {"issue_id": 2})
+        self.assertIn(PROXY_REFUSED, caught.exception.message)
 
 
 # ---------------------------------------------------------------------------

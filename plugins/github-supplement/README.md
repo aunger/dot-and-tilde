@@ -5,7 +5,10 @@ Tools for agents that work on GitHub through the GitHub MCP server, covering wha
 ## Helpers on `PATH`
 
 Claude Code adds this plugin's `bin/` to the Bash tool's `PATH`, so each helper runs by bare name.
-Each takes its token from `GITHUB_TOKEN` in the environment, never from the command line, and needs no `gh` CLI.
+Each needs no `gh` CLI, and takes its token from `GITHUB_TOKEN` in the environment, never from the command line.
+Outside a Claude Code cloud session each requires that token.
+In one, where the proxy is present (`CLAUDE_CODE_REMOTE` is `true` and `HTTPS_PROXY` or `https_proxy` is non-empty), each runs without `GITHUB_TOKEN` and sends no `Authorization` header; a token that is set is still sent, and the proxy replaces it.
+There, their 401 and 403 messages do not blame the token: they tell a proxy refusal (a `docs.anthropic.com` `documentation_url`), quoting the proxy's message, from a GitHub refusal, which names the [`github-api-in-session`](#skill) skill.
 
 | Command | What it does |
 | --- | --- |
@@ -14,6 +17,12 @@ Each takes its token from `GITHUB_TOKEN` in the environment, never from the comm
 | `delete_gh_comment.sh OWNER REPO COMMENT_ID` | Deletes one issue or PR comment, which the MCP tools have no verb for. |
 
 Each script's header documents its arguments and exit codes.
+
+## Skill
+
+[`github-api-in-session`](skills/github-api-in-session/SKILL.md) records how GitHub's REST API behaves inside a Claude Code cloud session: how to tell whether the proxy is present; that it replaces `GITHUB_TOKEN` with its own credential, so a write lands as that credential's account; how to tell the proxy's refusals from GitHub's; and what the issue-relationship endpoints accept.
+An agent loads it on demand, when a GitHub call fails or before it writes issue links, so sessions that never need it pay nothing for it.
+A project that installs the plugin needs no copy of these findings in its own files.
 
 ## Hooks
 
@@ -40,6 +49,23 @@ The subdirectory it names is the worktree's directory name when the agent runs i
 Outside a worktree it is `agent-<agent_id>` for a sub-agent and the project directory's name for the session's agent.
 A sub-agent spawned without its own worktree from inside one is named after that worktree, so it shares the subdirectory of the agent that spawned it.
 The `PostToolUse` scratchpad hook warns a worktree agent about the first point, after the call has run; nothing checks the second.
+
+## Maintenance
+
+The helpers and `scripts/verify_github_write.py` send `X-GitHub-Api-Version: 2022-11-28`, and so does orchestrate's `scripts/list_labeled.py`; `git grep 2022-11-28` finds them.
+Orchestrate's `scripts/ci_monitor/ci_monitor.py` sends no version header, and a request without one is served `2022-11-28` too.
+
+Stay on `2022-11-28` for now.
+GitHub serves it and `2026-03-10`, the most recent, and new features reach every supported version, so `2026-03-10` adds nothing these scripts use; the `relates_to` endpoints answer under both.
+GitHub supports a version for at least 24 months after its successor's release, so `2022-11-28` lasts until at least 2028-03-10; [GitHub's breaking-changes page](https://docs.github.com/en/rest/about-the-rest-api/breaking-changes) gives no end date (checked 2026-12-08).
+
+Before moving a caller to `2026-03-10`, check it against that version's removals on the breaking-changes page.
+These are the ones nearest to what the scripts read, though none of them read any of these at 2026-12-08:
+
+- `assignee` on issues and pull requests; read `assignees`.
+- `merge_commit_sha` on pull requests.
+- `rate` on `GET /rate_limit`; read `resources.core`.
+- `has_downloads` on repositories.
 
 ## Testing
 

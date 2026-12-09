@@ -58,7 +58,11 @@ Environment variables:
     GITHUB_TOKEN   Optional.  Without it the read-back falls back to an
                    unauthenticated request, which is rate limited to 60 per
                    hour per address; exhausting that is reported as "could not
-                   verify", never as "no alteration found".
+                   verify", never as "no alteration found".  In a Claude Code
+                   cloud session (CLAUDE_CODE_REMOTE is "true" and HTTPS_PROXY
+                   or https_proxy is set) the session's proxy supplies the
+                   credential instead on calls for the session's
+                   repositories, with or without a token.
 """
 
 import dataclasses
@@ -71,6 +75,7 @@ import tempfile
 import time
 import unicodedata
 import urllib.error
+import urllib.parse
 import urllib.request
 
 API_ROOT = "https://api.github.com"
@@ -424,11 +429,14 @@ def _pending_review(fetched: object) -> dict:
             f"this pull request has at least {REVIEWS_PAGE_SIZE} reviews, so the pending one "
             "may be on a page this checker did not fetch"
         )
+    if session_proxy_present():
+        reader = "as the account of the credential the Claude Code session's proxy supplied"
+    else:
+        reader = "as GITHUB_TOKEN's account, or unauthenticated when it is unset"
     raise Unverifiable(
         "the pull request's reviews listing shows no pending review.  GitHub shows a pending "
-        "review only to its author, so this read (as GITHUB_TOKEN's account, or "
-        "unauthenticated when it is unset) may not have been made as the account the GitHub "
-        "MCP server wrote as"
+        f"review only to its author, so this read ({reader}) may not have been made as the "
+        "account the GitHub MCP server wrote as"
     )
 
 
@@ -625,6 +633,49 @@ def locate(tool_name: str, tool_input: dict, tool_response: object) -> Target:
 # ---------------------------------------------------------------------------
 
 
+# The three functions below are copies of bin/link_gh_issues.py's, which
+# tests/test_helper_copies.py checks them against.
+
+
+def session_proxy_present() -> bool:
+    """Whether this runs in a Claude Code cloud session, behind the session's proxy.
+
+    That proxy supplies its own credential on api.github.com calls for the
+    session's repositories, so there GITHUB_TOKEN is optional and is not what
+    GitHub judged a refused call by.
+    """
+    return os.environ.get("CLAUDE_CODE_REMOTE") == "true" and bool(
+        os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
+    )
+
+
+def refused_by_session_proxy(payload: object) -> bool:
+    """Whether an error body is the session proxy's own refusal rather than GitHub's."""
+    url = payload.get("documentation_url") if isinstance(payload, dict) else None
+    return isinstance(url, str) and urllib.parse.urlsplit(url).hostname == "docs.anthropic.com"
+
+
+def session_refusal(payload: object) -> str:
+    """Say who refused a 401 or 403 that the session's proxy carried, and what helps."""
+    if refused_by_session_proxy(payload):
+        return (
+            "the Claude Code session's proxy refused the request, so no change to "
+            "GITHUB_TOKEN helps"
+        )
+    return (
+        "GitHub refused the request with the credential the Claude Code session's proxy "
+        "supplied, not GITHUB_TOKEN; see the github-supplement:github-api-in-session skill"
+    )
+
+
+def _error_payload(exc: urllib.error.HTTPError) -> object:
+    """Return an error response's decoded body, or None when it is not JSON."""
+    try:
+        return json.loads(exc.read().decode("utf-8"))
+    except Exception:
+        return None
+
+
 def _fetch_headers() -> dict:
     """Return the request headers, authenticated when a token is available."""
     token = os.environ.get("GITHUB_TOKEN", "")
@@ -647,7 +698,11 @@ def _unverifiable(api_url: str, exc: Exception) -> Unverifiable:
     """Return the Unverifiable to raise for a failed read-back."""
     if isinstance(exc, urllib.error.HTTPError):
         suffix = ""
-        if not os.environ.get("GITHUB_TOKEN", ""):
+        if session_proxy_present():
+            # The proxy supplied the credential, token or not.
+            if exc.code in (401, 403):
+                suffix = f" ({session_refusal(_error_payload(exc))})"
+        elif not os.environ.get("GITHUB_TOKEN", ""):
             suffix = " (no GITHUB_TOKEN, so the read was unauthenticated)"
         return Unverifiable(f"GET {api_url} returned HTTP {exc.code}{suffix}")
     return Unverifiable(f"GET {api_url} failed: {type(exc).__name__}: {exc}")

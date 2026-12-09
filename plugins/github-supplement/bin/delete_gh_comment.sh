@@ -18,10 +18,15 @@
 # Example (bin/ is on the Bash tool's PATH, so the script runs by bare name):
 #   delete_gh_comment.sh aunger gallery-button-for-pixel-camera 4940940270
 #
-# Required environment variables:
+# Environment variables:
 #   GITHUB_TOKEN   Token with permission to delete the comment (repo scope,
 #                  and either you authored the comment or you have
-#                  write/admin access to the repo)
+#                  write/admin access to the repo).
+#                  Required outside a Claude Code cloud session. In one
+#                  (CLAUDE_CODE_REMOTE is "true" and HTTPS_PROXY or
+#                  https_proxy is set) it is optional: the session's proxy
+#                  supplies the credential, and without a token no
+#                  Authorization header is sent.
 
 set -euo pipefail
 
@@ -39,15 +44,50 @@ OWNER="$1"
 REPO="$2"
 COMMENT_ID="$3"
 
-if [[ -z "${GITHUB_TOKEN:-}" ]]; then
+# session_proxy_present: whether this runs in a Claude Code cloud session,
+# whose proxy supplies its own credential on api.github.com calls for the
+# session's repositories. There GITHUB_TOKEN is optional.
+session_proxy_present() {
+  [[ "${CLAUDE_CODE_REMOTE:-}" == "true" && -n "${HTTPS_PROXY:-}${https_proxy:-}" ]]
+}
+
+if [[ -z "${GITHUB_TOKEN:-}" ]] && ! session_proxy_present; then
   echo "Error: GITHUB_TOKEN env var is not set." >&2
   exit 1
+fi
+
+# Without a token (only in a session), send no Authorization header at all.
+AUTH_HEADER=()
+if [[ -n "${GITHUB_TOKEN:-}" ]]; then
+  AUTH_HEADER=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
 fi
 
 if ! [[ "$COMMENT_ID" =~ ^[0-9]+$ ]]; then
   echo "Error: comment_id must be numeric, got '$COMMENT_ID'." >&2
   exit 1
 fi
+
+# refused <status> <action> <body-file>: report a 401 or 403 on <action>.
+# In a session the proxy, not GITHUB_TOKEN, supplied the credential, so the
+# report names whichever of the proxy or GitHub refused, by the body's
+# documentation_url.
+refused() {
+  if session_proxy_present; then
+    local word=unauthorized
+    if [[ "$1" == 403 ]]; then word=forbidden; fi
+    if grep -Eq '"documentation_url"[[:space:]]*:[[:space:]]*"https?://docs\.anthropic\.com[/"]' "$3"; then
+      echo "Error: ${word} (HTTP $1) trying to $2 -- the Claude Code session's proxy refused the request, so no change to GITHUB_TOKEN helps." >&2
+    else
+      echo "Error: ${word} (HTTP $1) trying to $2 -- GitHub refused the request with the credential the Claude Code session's proxy supplied, not GITHUB_TOKEN; see the github-supplement:github-api-in-session skill." >&2
+    fi
+    if [[ -s "$3" ]]; then cat "$3" >&2; fi
+  elif [[ "$1" == 403 ]]; then
+    echo "Error: forbidden -- token lacks permission to $2." >&2
+    if [[ -s "$3" ]]; then cat "$3" >&2; fi
+  else
+    echo "Error: unauthorized -- check that GITHUB_TOKEN is valid." >&2
+  fi
+}
 
 URL="https://api.github.com/repos/${OWNER}/${REPO}/issues/comments/${COMMENT_ID}"
 
@@ -56,7 +96,7 @@ trap 'rm -f "$BODY_FILE"' EXIT
 
 HTTP_STATUS="$(curl -sS -o "$BODY_FILE" -w '%{http_code}' \
   -X DELETE \
-  -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+  "${AUTH_HEADER[@]}" \
   -H "Accept: application/vnd.github+json" \
   -H "X-GitHub-Api-Version: 2022-11-28" \
   "$URL")"
@@ -69,13 +109,8 @@ case "$HTTP_STATUS" in
     echo "Error: comment ${COMMENT_ID} not found (already deleted, or wrong owner/repo/id)." >&2
     exit 1
     ;;
-  403)
-    echo "Error: forbidden -- token lacks permission to delete comment ${COMMENT_ID}." >&2
-    [[ -s "$BODY_FILE" ]] && cat "$BODY_FILE" >&2
-    exit 1
-    ;;
-  401)
-    echo "Error: unauthorized -- check that GITHUB_TOKEN is valid." >&2
+  401|403)
+    refused "$HTTP_STATUS" "delete comment ${COMMENT_ID}" "$BODY_FILE"
     exit 1
     ;;
   *)
