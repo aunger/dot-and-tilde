@@ -83,12 +83,17 @@ What follows from it:
 
 ## Tell the proxy's refusals from GitHub's
 
-The proxy refuses some requests itself, before GitHub sees them: whole API paths and GraphQL with a 403, and a body without a JSON `Content-Type` with a 415.
+The proxy refuses some requests itself, before GitHub sees them: repositories outside the session, some whole API paths and GraphQL with a 403, and a body without a JSON `Content-Type` with a 415.
 Read the `documentation_url` in the error body; the message text varies from path to path, so do not match on it:
 
-- `docs.anthropic.com`: the proxy refused the request.
-  No change of token or permission will help: for a refused path, use a repository-scoped endpoint or do without; for GraphQL, use the routes its message names; for a 415, add the header.
-  Refused this way: `/installation/repositories` and `/user/repos` (recorded in #90), `/notifications` ("This GitHub API path is not available: sessions are bound to their configured repositories.") and `/repos/{owner}/{repo}/collaborators` ("Access to this GitHub API path is not permitted through this proxy."), the last two re-checked 2026-12-08.
+- `docs.anthropic.com`: the proxy refused the request, and no change of token will help.
+  What does depends on the refusal:
+  - **A repository outside the session**: a `/repos/{owner}/{repo}/...` path of a repository the session was not given answers 403 "GitHub access to this repository is not enabled for this session. If this session has an add_repo tool ..., use it to request access to the repository you need, then retry." (#92; re-checked 2026-12-09 on a public repository).
+    Attaching the repository, as the message says, is the remedy; without an `add_repo` tool the session cannot reach it.
+  - **A refused path**: use a repository-scoped endpoint, or do without.
+    Refused this way: `/installation/repositories` and `/user/repos` (recorded in #90), `/notifications` ("This GitHub API path is not available: sessions are bound to their configured repositories.") and `/repos/{owner}/{repo}/collaborators` ("Access to this GitHub API path is not permitted through this proxy."), the last two re-checked 2026-12-08.
+  - **GraphQL**: use the routes its message names.
+  - **A 415**: add the `Content-Type` header.
 - `docs.github.com`: GitHub answered; read the next section before concluding the credential lacks a permission.
 
 ## A 403 on a relationship endpoint usually means an operand does not exist
@@ -133,7 +138,7 @@ Not verified: the `DELETE`; whether a pull request or an issue in another reposi
 
 ## What blocking links and sub-issues accept
 
-The probes and findings in this section are recorded in #90; what a number sent in place of an id draws is reasoned from them, not probed.
+Everything in this section is recorded in #90.
 
 Neither family accepts a pull request, on either side; all four positions answer `422`:
 
@@ -149,20 +154,25 @@ An issue has at most one parent.
 With `"replace_parent": true` it answers `201`, and the previous parent loses the child without notice.
 
 Both families take an issue's database `id`, never its number.
-A number sent in its place is read as a database id, which most likely names no issue the credential can reach, so the request fails rather than writing: with the 403 described above, or with a 404 like the one in the table under "The proxy replaces the credential on API calls"; which of the two is not established.
-Whether a number can coincide with a reachable issue's id, and so link the wrong issue, is not established either.
+A number sent in its place silently addresses the wrong issue, or none.
+So resolve every operand to its database id (`GET /repos/{owner}/{repo}/issues/{n}` returns it as `id`), and read the relationship back after any write built by hand.
 
 `link_gh_issues.py`, on the Bash tool's `PATH` with this plugin, resolves references to database ids before it writes and refuses to move a sub-issue to a new parent unless `--replace-parent` is given; prefer it to hand-built requests for these two families.
 It does not write related links until aunger/dot-and-tilde#91 lands; until then, build `relates_to` requests by hand.
 
 ## This plugin's helpers in a session
 
-`link_gh_issues.py`, `update_gh_labels.sh` and `delete_gh_comment.sh` check for the proxy with the test in "First, check that the proxy is present".
+The three helpers on `PATH` (`link_gh_issues.py`, `update_gh_labels.sh` and `delete_gh_comment.sh`) and the read-back hook's `scripts/verify_github_write.py` check for the proxy with the test in "First, check that the proxy is present".
 When it is present, they run without `GITHUB_TOKEN` and send no `Authorization` header; a token that is set is still sent, and the proxy replaces it.
-Outside a session they still require `GITHUB_TOKEN`.
+Outside a session the three helpers still require `GITHUB_TOKEN`, and `verify_github_write.py` reads unauthenticated without it.
 
 In a session, their 401 and 403 messages do not blame the token.
-They tell a proxy refusal, whose `documentation_url` is on `docs.anthropic.com`, from a GitHub refusal, and name this skill.
+They tell a proxy refusal, whose `documentation_url` is on `docs.anthropic.com`, from a GitHub refusal:
+
+- A proxy refusal says no change to `GITHUB_TOKEN` helps. The three helpers on `PATH` also give the proxy's own message, which for a repository outside the session names the remedy; `verify_github_write.py` gives only the status.
+- A GitHub refusal says GitHub refused the proxy's credential, not `GITHUB_TOKEN`, and names this skill.
+
+In a session, `verify_github_write.py` also does not call a tokenless read unauthenticated, and says a pending review it cannot see was read as the proxy credential's account.
 
 ## Not verified
 
@@ -171,6 +181,6 @@ Everything this skill leaves open, gathered from the sections above:
 - What identity and permissions `GITHUB_TOKEN` has. The pass-through path in #92 answers only accepted or rejected, and settling it otherwise would mean bypassing the proxy, which session instructions forbid.
 - Which account a GitHub MCP tool write lands as today.
 - The cause of a 403 on a `POST` to the blocking-link or sub-issue endpoints, and what the 404 `POST` in the table under "The proxy replaces the credential on API calls" sent.
-- Whether an issue number sent where a database id belongs draws a 403 or a 404.
+- When an issue number sent where a database id belongs addresses no issue, which status the request answers.
 - For `relates_to`: the `DELETE`, pull requests and other repositories' issues as operands, and an issue number sent as `issue_id`.
 - `PATCH /issues/{n}` on an issue authored by an account other than the one the write lands as.

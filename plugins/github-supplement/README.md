@@ -8,7 +8,7 @@ Claude Code adds this plugin's `bin/` to the Bash tool's `PATH`, so each helper 
 Each needs no `gh` CLI, and takes its token from `GITHUB_TOKEN` in the environment, never from the command line.
 Outside a Claude Code cloud session each requires that token.
 In one, where the proxy is present (`CLAUDE_CODE_REMOTE` is `true` and `HTTPS_PROXY` or `https_proxy` is non-empty), each runs without `GITHUB_TOKEN` and sends no `Authorization` header; a token that is set is still sent, and the proxy replaces it.
-There, their 401 and 403 messages do not blame the token: they tell a proxy refusal (a `docs.anthropic.com` `documentation_url`) from a GitHub refusal, and name the [`github-api-in-session`](#skill) skill.
+There, their 401 and 403 messages do not blame the token: they tell a proxy refusal (a `docs.anthropic.com` `documentation_url`), quoting the proxy's message, from a GitHub refusal, which names the [`github-api-in-session`](#skill) skill.
 
 | Command | What it does |
 | --- | --- |
