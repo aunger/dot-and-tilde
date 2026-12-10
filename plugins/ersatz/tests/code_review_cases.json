@@ -1155,5 +1155,224 @@
    "review_md": "not followed"
   },
   "sha256": "2061e83eadd7de0a502fe769672147181930eca68039e6d4e259c508699cd88a"
+ },
+ {
+  "arguments": "high https://github.com/a/b/pull/٣",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "08ef7ee5a59d8e01164c4af0e034ac1123a1a02ea72192c6e6b4177882f5b1a4"
+ },
+ {
+  "arguments": "high https://ghe.example.com/a/b/pull/٣",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "b693d0a102c02d2bebfc0e056b125df180431c3a4551483cf7de9cf46a68cd31"
+ },
+ {
+  "arguments": "high https://gitlab.com/a/b/-/merge_requests/٣",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "072405a6c9eecb45b459065560132c426a5da5a7f915d117aae0d391e7d392b6"
+ },
+ {
+  "arguments": "high https://github.com/a/b/pull/3",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "26d64be8dcb4bcf970020eb097f6c43eba231f2167c789cfd87fe72aa3424a14"
+ },
+ {
+  "arguments": "high https://example.com/foo",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "830409c364bd2260e92ee63f184363ae6eacd6aaf0d93a711f89a81b47114159"
+ },
+ {
+  "arguments": "high http://x",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "8ccd6629b031b9f129d50f54d4e15cd76ca91b261a80a7a40e0e251ad833e1fb"
+ },
+ {
+  "arguments": "high https://github.com/a/b",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "a1818d587953f59aee67d4ebace00344648d7141f5c90a59b0e3701ba61d6b83"
+ },
+ {
+  "arguments": "high ftp://x/y",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "5a7b28e8c376ee6aad7a002ae6792ee39d765a01ff703b315c2ee52d99740399"
+ },
+ {
+  "arguments": "high docs/a.py",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "e28daa75504cc31909fa0036e71828e0a862d74afe948868c886ff32f9c092db"
+ },
+ {
+  "arguments": "high https:/x",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "5f13401da34976365ea37119169b4ef3736cc60913245dd9c19d6adec39daa51"
+ },
+ {
+  "arguments": "high HTTPS://github.com/a/b/pull/3",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "3e37c0901d2bff2cc1a8cb798d8e39007dc6da9eb662550dc09595570c13bfa6"
+ },
+ {
+  "arguments": "high gitlab.com/a/b/-/merge_requests/3",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "efed699358fc007959175d8bb1c89a7f05db1f1fc14080b79161f636438bac8c"
+ },
+ {
+  "arguments": "high https://github.com/a/b/pull/3 extra",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "52fac4071767df647f97133da8ab719a6b6e430f5ca7a47092258a39aec4d5d8"
+ },
+ {
+  "arguments": "high https://github.com/a/b/pull/٣",
+  "options": {
+   "review_md": [
+    "aeb3f70b2d882852f2a38d653834e5a87d893594",
+    "ReView.md"
+   ]
+  },
+  "sha256": "08ef7ee5a59d8e01164c4af0e034ac1123a1a02ea72192c6e6b4177882f5b1a4"
+ },
+ {
+  "arguments": "high https://example.com/foo",
+  "options": {
+   "review_md": [
+    "aeb3f70b2d882852f2a38d653834e5a87d893594",
+    "ReView.md"
+   ]
+  },
+  "sha256": "830409c364bd2260e92ee63f184363ae6eacd6aaf0d93a711f89a81b47114159"
+ },
+ {
+  "arguments": "high http://x",
+  "options": {
+   "review_md": [
+    "aeb3f70b2d882852f2a38d653834e5a87d893594",
+    "ReView.md"
+   ]
+  },
+  "sha256": "8ccd6629b031b9f129d50f54d4e15cd76ca91b261a80a7a40e0e251ad833e1fb"
+ },
+ {
+  "arguments": "high https://github.com/a/b",
+  "options": {
+   "review_md": [
+    "aeb3f70b2d882852f2a38d653834e5a87d893594",
+    "ReView.md"
+   ]
+  },
+  "sha256": "a1818d587953f59aee67d4ebace00344648d7141f5c90a59b0e3701ba61d6b83"
+ },
+ {
+  "arguments": "high ftp://x/y",
+  "options": {
+   "review_md": [
+    "aeb3f70b2d882852f2a38d653834e5a87d893594",
+    "ReView.md"
+   ]
+  },
+  "sha256": "1ddd548bc8ed6678d2c370bb1983abec8bd23fb685d64914b8cbd18d0d0395f5"
+ },
+ {
+  "arguments": "high docs/a.py",
+  "options": {
+   "review_md": [
+    "aeb3f70b2d882852f2a38d653834e5a87d893594",
+    "ReView.md"
+   ]
+  },
+  "sha256": "d4d0d0de9238721081e9b7bdf29f344342ac86346a9404725d9d2449ff6d0def"
+ },
+ {
+  "arguments": "high https:/x",
+  "options": {
+   "review_md": [
+    "aeb3f70b2d882852f2a38d653834e5a87d893594",
+    "ReView.md"
+   ]
+  },
+  "sha256": "0609e7f7d2b1d88031da94fbbc017ce9a1ac7e737cc71400b7edb3dd54bd40aa"
+ },
+ {
+  "arguments": "high HTTPS://github.com/a/b/pull/3",
+  "options": {
+   "review_md": [
+    "aeb3f70b2d882852f2a38d653834e5a87d893594",
+    "ReView.md"
+   ]
+  },
+  "sha256": "3e37c0901d2bff2cc1a8cb798d8e39007dc6da9eb662550dc09595570c13bfa6"
+ },
+ {
+  "arguments": "high gitlab.com/a/b/-/merge_requests/3",
+  "options": {
+   "review_md": [
+    "aeb3f70b2d882852f2a38d653834e5a87d893594",
+    "ReView.md"
+   ]
+  },
+  "sha256": "7a5651ef7aff3977778d72fd6a92673cf0e19d7c3b415667db9e9ca3d74caa0d"
+ },
+ {
+  "arguments": "high https://github.com/a/b/pull/3 extra",
+  "options": {
+   "review_md": [
+    "aeb3f70b2d882852f2a38d653834e5a87d893594",
+    "ReView.md"
+   ]
+  },
+  "sha256": "52fac4071767df647f97133da8ab719a6b6e430f5ca7a47092258a39aec4d5d8"
+ },
+ {
+  "arguments": "high docs/a.py https://x/y",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "a7caa4ec6bc5414b4959ff1286def187bb27c59f60b2ce336428491a330ced1d"
+ },
+ {
+  "arguments": "high Http://x",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "2847e9cb46316a2f518621fc31efe3640d376f0e200cbe539c66cfa237f7141e"
+ },
+ {
+  "arguments": "high http://",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "31e6293ff117fa10931d7530e0b65828390058fc16bfc302d1985584010315c0"
+ },
+ {
+  "arguments": "high  https://x/y",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "56a02f7d93600ced317077166f4c0c849cd584b2eb888ab63bde13c8c5dd9cb1"
  }
 ]

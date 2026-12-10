@@ -276,9 +276,10 @@ def render(words, agent=True, session_effort=None, last_level=None,
     out = "".join(note + "\n\n" for note in notes)
     out += part(name, **limit_values(body, limit)) + "\n"
 
-    # A REVIEW.md belongs to this checkout, so a review of another
-    # repository's pull or merge request leaves it out.
-    if review_md and not (request and request["other_repo"]):
+    # A REVIEW.md belongs to this checkout. The built-in leaves it out
+    # whenever the target starts with a web address, in any letter case,
+    # whether or not that address names a pull or merge request.
+    if review_md and not re.match(r"https?://", target, re.IGNORECASE):
         if review_md == "not followed":
             out += "\n" + part("review-md-not-followed") + "\n"
         else:

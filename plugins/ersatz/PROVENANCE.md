@@ -47,7 +47,7 @@ The same binary as `simplify`: Claude Code 2.1.340 from npm, SHA-256 `cbb5466c58
 
 ### How it was obtained
 
-The binary assembles this prompt at run time too, from many more inputs than `/simplify`, so the text was captured from about 250 runs against the same local stub of the Messages API, each varying one input.
+The binary assembles this prompt at run time too, from many more inputs than `/simplify`, so the text was captured from about 280 runs against the same local stub of the Messages API, each varying one input.
 Most ran as `claude -p "/code-review ..."` in a scratch git repository; the ones about what a session remembers ran in one interactive `claude` process driven through a pseudo-terminal.
 One run in a signed-in session, at the default level, sent the same text as the stub runs.
 
@@ -63,7 +63,7 @@ Its prompt was found to depend on:
 - **`--fix` and `--comment`**, each adding a section, and each changing what the text says to do when a pull request's diff cannot be read.
 - **The target**, which is everything else typed.
   A number, `#`number or `!`number, or the URL of a GitHub pull request, a pull request on another GitHub host or a GitLab merge request, as its first word adds instructions for fetching that diff.
-- **The repository**: a remote on `gitlab.com` or `www.gitlab.com` (`origin`, or the first remote without one; an `http`, `https`, `ssh` or `git` URL with any user and port, or a `git@` address, as `render.py` describes) turns a bare number into a merge request and `--comment` into a GitLab note; a `REVIEW.md` at the root of origin's default branch, in any letter case, adds a section telling the reviewer to read it, and one committed where git does not know origin's default branch adds a note that it is not followed.
+- **The repository**: a remote on `gitlab.com` or `www.gitlab.com` (`origin`, or the first remote without one; an `http`, `https`, `ssh` or `git` URL with any user and port, or a `git@` address, as `render.py` describes) turns a bare number into a merge request and `--comment` into a GitLab note; a `REVIEW.md` at the root of origin's default branch, in any letter case, adds a section telling the reviewer to read it, and one committed where git does not know origin's default branch adds a note that it is not followed. Neither appears when the target starts with `http://` or `https://`, in any letter case, even an address that names no pull or merge request.
 
 The model (six were tried), the feature flags cached in a signed-in session against none, and `-p` against an interactive session left the text unchanged, except that every run after the first in one interactive session ended with one more newline.
 
