@@ -6,7 +6,7 @@ name: Label issue/PR by title
 # alternatives, matched case-insensitively; the action's action.yml gives the
 # format. Labels are only added, never removed.
 #
-# `skip-on-pull-requests` keeps the four "plugin: ..." labels off pull
+# `skip-on-pull-requests` keeps the "plugin: ..." labels off pull
 # requests: label-by-files.yml decides them there from the changed files, so
 # the two never race for the same label. tests/test_workflow_tables.py checks
 # that the two tables, and propagate-issue-labels.yml's `excluded-labels`,
@@ -79,6 +79,9 @@ jobs:
                 "(\\b|_)agent-citizenship(\\b|_)",
                 "(\\b|_)pr-creation(\\b|_)",
                 "(\\b|_)code-edit(\\b|_)"
+              ],
+              "plugin: ersatz": [
+                "(\\b|_)ersatz(\\b|_)"
               ]
             }
           skip-on-pull-requests: |
@@ -86,5 +89,6 @@ jobs:
               "plugin: orchestrate",
               "plugin: github-supplement",
               "plugin: bag-o-agents",
-              "plugin: agent-citizenship"
+              "plugin: agent-citizenship",
+              "plugin: ersatz"
             ]

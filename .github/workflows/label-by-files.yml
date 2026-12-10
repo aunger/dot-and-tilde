@@ -6,11 +6,12 @@ name: Label PR by changed files
 #
 # "automated tests", "ci" and "documentation" are every-file rules: applied
 # when every changed file matches the label's globs, and never removed. The
-# four "plugin: ..." labels are any-file rules: applied when any changed file
+# "plugin: ..." labels are any-file rules: applied when any changed file
 # is under that plugin's directory, and removed when none is. That is why
 # label-by-title.yml skips them on pull requests and propagate-issue-labels.yml
 # and reconcile-issue-labels.yml never copy them;
-# tests/test_workflow_tables.py checks that the tables agree.
+# tests/test_workflow_tables.py checks that the tables agree, and that every
+# plugin in .claude-plugin/marketplace.json has its rule here.
 #
 # A separate workflow from label-by-title.yml because the two want different
 # triggers: this runs on every push to a pull request, and has nothing to do
@@ -47,5 +48,6 @@ jobs:
               "plugin: orchestrate": {"mode": "any-file", "paths": ["plugins/orchestrate/**"]},
               "plugin: github-supplement": {"mode": "any-file", "paths": ["plugins/github-supplement/**"]},
               "plugin: bag-o-agents": {"mode": "any-file", "paths": ["plugins/bag-o-agents/**"]},
-              "plugin: agent-citizenship": {"mode": "any-file", "paths": ["plugins/agent-citizenship/**"]}
+              "plugin: agent-citizenship": {"mode": "any-file", "paths": ["plugins/agent-citizenship/**"]},
+              "plugin: ersatz": {"mode": "any-file", "paths": ["plugins/ersatz/**"]}
             }

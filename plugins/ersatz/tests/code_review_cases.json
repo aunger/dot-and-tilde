@@ -1,0 +1,1378 @@
+[
+ {
+  "arguments": "",
+  "options": {},
+  "sha256": "6366907a9352d8b7b9a43dedd7003de2f1b52ab64ca39aa1297255f19d6338b8"
+ },
+ {
+  "arguments": "low",
+  "options": {},
+  "sha256": "82e8ff9e4dc59c3a8a968116e19d6fe8d5d83ae2cf3716e80dc8b7003500716a"
+ },
+ {
+  "arguments": "low",
+  "options": {
+   "agent": false
+  },
+  "sha256": "82e8ff9e4dc59c3a8a968116e19d6fe8d5d83ae2cf3716e80dc8b7003500716a"
+ },
+ {
+  "arguments": "",
+  "options": {
+   "session_effort": "low"
+  },
+  "sha256": "82e8ff9e4dc59c3a8a968116e19d6fe8d5d83ae2cf3716e80dc8b7003500716a"
+ },
+ {
+  "arguments": "medium",
+  "options": {},
+  "sha256": "6366907a9352d8b7b9a43dedd7003de2f1b52ab64ca39aa1297255f19d6338b8"
+ },
+ {
+  "arguments": "medium",
+  "options": {
+   "agent": false
+  },
+  "sha256": "6366907a9352d8b7b9a43dedd7003de2f1b52ab64ca39aa1297255f19d6338b8"
+ },
+ {
+  "arguments": "",
+  "options": {
+   "session_effort": "medium"
+  },
+  "sha256": "6366907a9352d8b7b9a43dedd7003de2f1b52ab64ca39aa1297255f19d6338b8"
+ },
+ {
+  "arguments": "high",
+  "options": {},
+  "sha256": "6366907a9352d8b7b9a43dedd7003de2f1b52ab64ca39aa1297255f19d6338b8"
+ },
+ {
+  "arguments": "high",
+  "options": {
+   "agent": false
+  },
+  "sha256": "6366907a9352d8b7b9a43dedd7003de2f1b52ab64ca39aa1297255f19d6338b8"
+ },
+ {
+  "arguments": "",
+  "options": {
+   "session_effort": "high"
+  },
+  "sha256": "6366907a9352d8b7b9a43dedd7003de2f1b52ab64ca39aa1297255f19d6338b8"
+ },
+ {
+  "arguments": "xhigh",
+  "options": {},
+  "sha256": "737fc658a54e142b6aee205557cd27f3fb6cd9a5f81ac1afe8d75f6094e37378"
+ },
+ {
+  "arguments": "xhigh",
+  "options": {
+   "agent": false
+  },
+  "sha256": "737fc658a54e142b6aee205557cd27f3fb6cd9a5f81ac1afe8d75f6094e37378"
+ },
+ {
+  "arguments": "",
+  "options": {
+   "session_effort": "xhigh"
+  },
+  "sha256": "737fc658a54e142b6aee205557cd27f3fb6cd9a5f81ac1afe8d75f6094e37378"
+ },
+ {
+  "arguments": "max",
+  "options": {},
+  "sha256": "5ac5250e0d4101723eb1c8506276e596217e75aa58205fdc55d32d62e9dfa341"
+ },
+ {
+  "arguments": "max",
+  "options": {
+   "agent": false
+  },
+  "sha256": "34b3be3d171eb2f6823346df87663d904d55f6c8a7edb1c2ae239d810c84188c"
+ },
+ {
+  "arguments": "",
+  "options": {
+   "session_effort": "max"
+  },
+  "sha256": "5ac5250e0d4101723eb1c8506276e596217e75aa58205fdc55d32d62e9dfa341"
+ },
+ {
+  "arguments": "--fix",
+  "options": {},
+  "sha256": "37066ec31cbeefef209d5a973aafa4ae3e1e11e1296a59dfdfe188fff23d4b1d"
+ },
+ {
+  "arguments": "--comment",
+  "options": {},
+  "sha256": "15965e2bb603c51635cb5dfd44fdd827aa52535d690d634dfb6850d6a9f7c624"
+ },
+ {
+  "arguments": "--max-findings 3",
+  "options": {},
+  "sha256": "3360bfb8ee0ec74056ba034c08e1bd5ce94bf69c913e4f7c92391de0a8577d0b"
+ },
+ {
+  "arguments": "--max-findings all",
+  "options": {},
+  "sha256": "3bb82621b675724d166cfaba3dfcf8a3c6923af4b71152c0ab33825b1f660f69"
+ },
+ {
+  "arguments": "a.py",
+  "options": {},
+  "sha256": "a0a7d5e0f8eca20d53532eacd60d1e84b747e98f4cd65ad9317e00d6e5d6f6e3"
+ },
+ {
+  "arguments": "high a.py",
+  "options": {},
+  "sha256": "a0a7d5e0f8eca20d53532eacd60d1e84b747e98f4cd65ad9317e00d6e5d6f6e3"
+ },
+ {
+  "arguments": "123",
+  "options": {},
+  "sha256": "58c6e803a614468de850840cfe631897b836e185a6024c679e3d4b68cb77a406"
+ },
+ {
+  "arguments": "low --fix",
+  "options": {},
+  "sha256": "283e8abb520ea86a7516c8732d6ce2aa7171043fd3e0b2f1112b73d499315ae5"
+ },
+ {
+  "arguments": "max --fix",
+  "options": {},
+  "sha256": "aab5fb88b42b0e9620507e971302685cc91f108a760da9744f958961d2e625b6"
+ },
+ {
+  "arguments": "max --comment",
+  "options": {},
+  "sha256": "5dc02074ee17eab1b8d675146f47b6cd5d4a15726d9b950b4def18dd7c70fb14"
+ },
+ {
+  "arguments": "xhigh --fix --comment",
+  "options": {},
+  "sha256": "8afdcc61c011dde3489f2d526aa4d2b32aeb7d510262a957fc4e765c1d9c9ccc"
+ },
+ {
+  "arguments": "low --comment",
+  "options": {},
+  "sha256": "8f49ac20e6377e902cbaf99af4ea26b3dc841c4f8f1ec600211b840e2ee68e0c"
+ },
+ {
+  "arguments": "low --max-findings 7",
+  "options": {},
+  "sha256": "76c349d6bf7419f38456e4c5fa3b596ccf7031e40103588c6f283c3a2f480cf1"
+ },
+ {
+  "arguments": "max --max-findings all",
+  "options": {},
+  "sha256": "674780bda112efe74cf4e8a6d9f21f96aab0816c29135c00ed6991e5011892bc"
+ },
+ {
+  "arguments": "--bogus",
+  "options": {},
+  "sha256": "f5b32fcb4d0c179f60473194dc19fc2a9f8b2ff570c7df61922149fd616a1a04"
+ },
+ {
+  "arguments": "ultra",
+  "options": {},
+  "sha256": "a7cbff599d48510244aa14ad6702e1fc24efdcb69bf9fc84ae5e50b9ace004f4"
+ },
+ {
+  "arguments": "high --max-findings 1",
+  "options": {},
+  "sha256": "4bb8473739e3e44957becf8ac1916fb1d771f1af50ae416724b77d77430ab59f"
+ },
+ {
+  "arguments": "high --max-findings 2",
+  "options": {},
+  "sha256": "64264082493e1ca942cab28e46c8bbfa526e493efef965d752c47169ce528721"
+ },
+ {
+  "arguments": "high --max-findings 4",
+  "options": {},
+  "sha256": "ca7614a7cd81dc56fd7c100ae8e7c6b2fc23f7525ff814e3a957ba916f36c97b"
+ },
+ {
+  "arguments": "high --max-findings 5",
+  "options": {},
+  "sha256": "a464aee438a59c43c6e9590dda23b636a3713dd93885176b935d9ce7b8b82ae3"
+ },
+ {
+  "arguments": "high --max-findings 6",
+  "options": {},
+  "sha256": "80dcd5843ffd182ea319c7ba5b90010e008986a97ea47b2f34887b1244e9ee7c"
+ },
+ {
+  "arguments": "high --max-findings 8",
+  "options": {},
+  "sha256": "b455b3216747723207b4bee8972917b025f867300c30feab5c8299c38c50d936"
+ },
+ {
+  "arguments": "high --max-findings 9",
+  "options": {},
+  "sha256": "6c15f44af7fe06f7aa0c0c7d29e4127fc87878f4a0b80892bf7a52ddf6b00f3c"
+ },
+ {
+  "arguments": "high --max-findings 10",
+  "options": {},
+  "sha256": "6366907a9352d8b7b9a43dedd7003de2f1b52ab64ca39aa1297255f19d6338b8"
+ },
+ {
+  "arguments": "high --max-findings 12",
+  "options": {},
+  "sha256": "7d9dadb99494dc6eb78ca59b789c6a13eaf6afebec79d0409c28311d96012084"
+ },
+ {
+  "arguments": "high --max-findings 15",
+  "options": {},
+  "sha256": "593350729f59bad846cc1c6224902a0721226d0a9ad2bb8d1cbfd83c285e4929"
+ },
+ {
+  "arguments": "high --max-findings 20",
+  "options": {},
+  "sha256": "e2b2b008aa2c3a699132d3d4de258e74dcae8048c54a00b1e2293570d0f188b0"
+ },
+ {
+  "arguments": "high --max-findings 40",
+  "options": {},
+  "sha256": "23ee26d9192aafd08db2616c515710c90c02d554eb055c94299ab464b09bb13d"
+ },
+ {
+  "arguments": "high --max-findings 0",
+  "options": {},
+  "sha256": "6b0075d670dcbda5c0b84ebbca0bdc26d1142f775a2d06a69961110a9ad4a306"
+ },
+ {
+  "arguments": "high --max-findings -3",
+  "options": {},
+  "sha256": "6b0075d670dcbda5c0b84ebbca0bdc26d1142f775a2d06a69961110a9ad4a306"
+ },
+ {
+  "arguments": "high --max-findings abc",
+  "options": {},
+  "sha256": "6b0075d670dcbda5c0b84ebbca0bdc26d1142f775a2d06a69961110a9ad4a306"
+ },
+ {
+  "arguments": "low --max-findings 1",
+  "options": {},
+  "sha256": "1f1e50faa4c16348d4e38c421d1f5adc3f8c136a38a1fa77dcc72428621174db"
+ },
+ {
+  "arguments": "low --max-findings 2",
+  "options": {},
+  "sha256": "c28d075ac587dd06676d1617b24b632365c52943c3ad5382ca2ab9f15b0456a4"
+ },
+ {
+  "arguments": "low --max-findings 3",
+  "options": {},
+  "sha256": "4116a2b66ecef2465d728224106f2a5d4dabd05004012aa5e23905b5ba13b562"
+ },
+ {
+  "arguments": "low --max-findings 5",
+  "options": {},
+  "sha256": "1adf91298a05e57353369c62d988ea2b65863bdbd91e45af36aad5d9f222c3ba"
+ },
+ {
+  "arguments": "low --max-findings 8",
+  "options": {},
+  "sha256": "981e8133a3a59387c75fa0a9c0e34b01bf630569e0859cc6c3f687b16491c696"
+ },
+ {
+  "arguments": "low --max-findings 12",
+  "options": {},
+  "sha256": "bddf2cef143060ef7cd3c2ee216e7d70cfd4a7883030cd7236e34e45c5ebc1f8"
+ },
+ {
+  "arguments": "low --max-findings 20",
+  "options": {},
+  "sha256": "ef563b1b27d90737d002cc0f0076bf49f24322bf9f835714689685417a1fbdf0"
+ },
+ {
+  "arguments": "low --max-findings all",
+  "options": {},
+  "sha256": "cfd9ca71f21124699e209ff23abc1378cd479a14b9106dbf4571f2293b40c246"
+ },
+ {
+  "arguments": "xhigh --max-findings 1",
+  "options": {},
+  "sha256": "c95e009d44eaac7b74b027a65584fb20159929b9c62d17a1e4b307562b51ad9b"
+ },
+ {
+  "arguments": "xhigh --max-findings 2",
+  "options": {},
+  "sha256": "ad5135859602feaa2c7b22c06f5ee08af539ed77e00a1f2472d0a9c46597581a"
+ },
+ {
+  "arguments": "xhigh --max-findings 3",
+  "options": {},
+  "sha256": "c552ff7ed3c001fa87ee876b17498089629546994681d832fdd33ece7774d97a"
+ },
+ {
+  "arguments": "xhigh --max-findings 5",
+  "options": {},
+  "sha256": "cb9a59749b942ac5b101b837165a197fa6a1044d65527c237f2882f74bf6c820"
+ },
+ {
+  "arguments": "xhigh --max-findings 8",
+  "options": {},
+  "sha256": "c0496ad7fafbeb9418565cf1e738d90efe07336c2dbe696c23a850beda13215e"
+ },
+ {
+  "arguments": "xhigh --max-findings 12",
+  "options": {},
+  "sha256": "53af711a2eafc5d31ec273d3289838c3682992a96f12cfb86fea7370a38ca406"
+ },
+ {
+  "arguments": "xhigh --max-findings 20",
+  "options": {},
+  "sha256": "be71299fb5e41aa74bc9799e8ff0ec27df53935dc7115990f6e8edb64aea0afb"
+ },
+ {
+  "arguments": "xhigh --max-findings all",
+  "options": {},
+  "sha256": "d458625ca0cd31390f91c6b5f045695428f30ab360a6a694bca3c82a2edcc3d3"
+ },
+ {
+  "arguments": "max --max-findings 1",
+  "options": {},
+  "sha256": "89ad03021e74c34c2cf2374a5351357a8e9d98dc4fa072b8146c7050848e64c4"
+ },
+ {
+  "arguments": "max --max-findings 2",
+  "options": {},
+  "sha256": "c155069013cdfd768951a22fafb1eb0b7fc7834c2d3625a30214e987207211b5"
+ },
+ {
+  "arguments": "max --max-findings 3",
+  "options": {},
+  "sha256": "3e6c914540b1a1ee85b87c0b12f8320e84d7f3dfb7f17f012c42874b87473190"
+ },
+ {
+  "arguments": "max --max-findings 5",
+  "options": {},
+  "sha256": "c66176c2ac4fe1f278cf010a7da9701fcc614497036fa0be8b9e64462845e0e8"
+ },
+ {
+  "arguments": "max --max-findings 8",
+  "options": {},
+  "sha256": "ff68278d4fb2db75280e43730d1524ef1f72a395a10447949f8ebc9d79d760be"
+ },
+ {
+  "arguments": "max --max-findings 12",
+  "options": {},
+  "sha256": "34ac8a6c3d31cda2e56b156178cc81328731450fc1be692b5c6e33be8960c996"
+ },
+ {
+  "arguments": "max --max-findings 20",
+  "options": {},
+  "sha256": "2c8704b91d7effbed7bfe9f292730a190ae86c477144a43f6d3191ae948989a8"
+ },
+ {
+  "arguments": "#123",
+  "options": {},
+  "sha256": "58c6e803a614468de850840cfe631897b836e185a6024c679e3d4b68cb77a406"
+ },
+ {
+  "arguments": "https://github.com/acme/app/pull/45",
+  "options": {},
+  "sha256": "da2741411f97220882d02aaaf5ae07a9a5c89eb72d65349a52a2600993469641"
+ },
+ {
+  "arguments": "acme/app#45",
+  "options": {},
+  "sha256": "80d35b95c1e97a4131b7b4f368be5f6b3cc68110485a5e3ed58597a14d5b04bd"
+ },
+ {
+  "arguments": "PR 123",
+  "options": {},
+  "sha256": "1fb7c3deaa5f6da1c591f47d752ca9101a1ebc3136267b719202ef903d3fc28b"
+ },
+ {
+  "arguments": "feature/foo",
+  "options": {},
+  "sha256": "7778228b6d3139183f1687973842b35b4ea66fe7dfa75647010ededcbc4961aa"
+ },
+ {
+  "arguments": "src/a.py src/b.py",
+  "options": {},
+  "sha256": "c41a033ce318d8bfba8c9fcebcd036250d6a7e30ac2a050fd151e5cc9d372b13"
+ },
+ {
+  "arguments": "123 456",
+  "options": {},
+  "sha256": "b73f15d311fe45d24509dc455f847e4c6becf416f8dff2f0486811c7e61cf901"
+ },
+ {
+  "arguments": "max 123",
+  "options": {},
+  "sha256": "80dbb1e0d273d4f70f0f035ca704355f413d66cc7bc02a739f47c9bf7bf2e49c"
+ },
+ {
+  "arguments": "123 high",
+  "options": {},
+  "sha256": "2036e2a36998ad84b660855ffb113c9d0d5111d7992660b3a8c7d65afeda36fd"
+ },
+ {
+  "arguments": "HIGH",
+  "options": {},
+  "sha256": "6366907a9352d8b7b9a43dedd7003de2f1b52ab64ca39aa1297255f19d6338b8"
+ },
+ {
+  "arguments": "--fix high",
+  "options": {},
+  "sha256": "37066ec31cbeefef209d5a973aafa4ae3e1e11e1296a59dfdfe188fff23d4b1d"
+ },
+ {
+  "arguments": "high --fix a.py --comment",
+  "options": {},
+  "sha256": "35fa79d6f3dc444b03fe170a5177842e39d3a8a2602158282f3bd9ee603d1dcc"
+ },
+ {
+  "arguments": "low 123",
+  "options": {},
+  "sha256": "2e340308077296dd67e78806c73430cd5c19aacaa77ffb468d3c7d2e73c896fd"
+ },
+ {
+  "arguments": "ultra 123",
+  "options": {},
+  "sha256": "49846a52dd5d3140b64bf5d5e5d260730bea0d09f6ec02251e0b1ae2fdef0cf0"
+ },
+ {
+  "arguments": "0",
+  "options": {},
+  "sha256": "f8d1126e8c40332fd9c879eaa0c50fd87b24d0309d21a7345e4f37582c38bff2"
+ },
+ {
+  "arguments": "007",
+  "options": {},
+  "sha256": "fef6ba13194c49867cbbd575d2029fbfb43b5adecb0dbbba48dfcf5fba203a31"
+ },
+ {
+  "arguments": "pr-123",
+  "options": {},
+  "sha256": "a90f2fa3f9da32d2ae13c3e21c465035cdf1e9c753a885d5a2319d6aa55da5ae"
+ },
+ {
+  "arguments": "https://github.com/acme/app/pull/45/files",
+  "options": {},
+  "sha256": "51a96954034f480c8d1265cd70bc41eb27cf72b30655e34f0087082c2f408dba"
+ },
+ {
+  "arguments": "--max-findings",
+  "options": {},
+  "sha256": "6b0075d670dcbda5c0b84ebbca0bdc26d1142f775a2d06a69961110a9ad4a306"
+ },
+ {
+  "arguments": "--max-findings default",
+  "options": {},
+  "sha256": "6366907a9352d8b7b9a43dedd7003de2f1b52ab64ca39aa1297255f19d6338b8"
+ },
+ {
+  "arguments": "--max-findings=3",
+  "options": {},
+  "sha256": "3360bfb8ee0ec74056ba034c08e1bd5ce94bf69c913e4f7c92391de0a8577d0b"
+ },
+ {
+  "arguments": "medium low",
+  "options": {},
+  "sha256": "593ade592eb0b32375f025461932c581b693d5f4cd23e76ddd99b35f67e8900b"
+ },
+ {
+  "arguments": "#123 foo",
+  "options": {},
+  "sha256": "6a80757be9dfdb96e7ccce2e377f84a247f30141b21421aaf7dfc99d3d453582"
+ },
+ {
+  "arguments": "--max-findings --fix",
+  "options": {},
+  "sha256": "bfb2b25a39dc17ef9878e6cb7e56730dda01a87d2049615996a21ba0b9a47d03"
+ },
+ {
+  "arguments": "--max-findings 3 --max-findings 5",
+  "options": {},
+  "sha256": "a464aee438a59c43c6e9590dda23b636a3713dd93885176b935d9ce7b8b82ae3"
+ },
+ {
+  "arguments": "--fix --fix",
+  "options": {},
+  "sha256": "37066ec31cbeefef209d5a973aafa4ae3e1e11e1296a59dfdfe188fff23d4b1d"
+ },
+ {
+  "arguments": "--comment=1",
+  "options": {},
+  "sha256": "250f87a4e96ca332b40e667e1ef49c13429da27153c49737d728e26765ff9bc1"
+ },
+ {
+  "arguments": "-fix",
+  "options": {},
+  "sha256": "a4dc717abc1c96b7dd0277c0cda80fa0c19979d19c853af6b41226fecca474ba"
+ },
+ {
+  "arguments": "low medium --fix",
+  "options": {},
+  "sha256": "bba38328306371f23de09778cde23362b189952d588ef48d0f215ff29de4693a"
+ },
+ {
+  "arguments": "a.py high",
+  "options": {},
+  "sha256": "32b8005677c492f13075ef1f1fecda43acf5db59f27ef8ebefd67dcb7eafa467"
+ },
+ {
+  "arguments": "--max-findings 3.5",
+  "options": {},
+  "sha256": "6b0075d670dcbda5c0b84ebbca0bdc26d1142f775a2d06a69961110a9ad4a306"
+ },
+ {
+  "arguments": "--max-findings 03",
+  "options": {},
+  "sha256": "3360bfb8ee0ec74056ba034c08e1bd5ce94bf69c913e4f7c92391de0a8577d0b"
+ },
+ {
+  "arguments": "--max-findings +3",
+  "options": {},
+  "sha256": "6b0075d670dcbda5c0b84ebbca0bdc26d1142f775a2d06a69961110a9ad4a306"
+ },
+ {
+  "arguments": "--max-findings ALL",
+  "options": {},
+  "sha256": "3bb82621b675724d166cfaba3dfcf8a3c6923af4b71152c0ab33825b1f660f69"
+ },
+ {
+  "arguments": "--max-findings Default",
+  "options": {},
+  "sha256": "6366907a9352d8b7b9a43dedd7003de2f1b52ab64ca39aa1297255f19d6338b8"
+ },
+ {
+  "arguments": "--max-findings 1e2",
+  "options": {},
+  "sha256": "6b0075d670dcbda5c0b84ebbca0bdc26d1142f775a2d06a69961110a9ad4a306"
+ },
+ {
+  "arguments": "Ultra",
+  "options": {},
+  "sha256": "a7cbff599d48510244aa14ad6702e1fc24efdcb69bf9fc84ae5e50b9ace004f4"
+ },
+ {
+  "arguments": "http://github.com/a/b/pull/5",
+  "options": {},
+  "sha256": "381e7140d85fe2b222a70a8aa71d9c2fcab08ef77a5fd6b99bf2eb6126286400"
+ },
+ {
+  "arguments": "https://www.github.com/a/b/pull/5",
+  "options": {},
+  "sha256": "9cbaa9f14e3f7e2e741a45a73d84b9b90c1447a23544daebdcc6db9919d355ac"
+ },
+ {
+  "arguments": "github.com/a/b/pull/5",
+  "options": {},
+  "sha256": "df4ded04b4ec9465edc03aa10252ed50a01612cca49348d45eec9b26a7edde81"
+ },
+ {
+  "arguments": "https://ghe.corp.com/a/b/pull/5",
+  "options": {},
+  "sha256": "db5665d80a828f1abd20e13eab3c5c83fd7e00ab34be488ab2b534bc79b78348"
+ },
+ {
+  "arguments": "https://github.com/a/b/pulls/5",
+  "options": {},
+  "sha256": "33dc1fcc142e8ead6b007ea6eb6058849b7a3bc74606ee7a973f5e7dea5f6401"
+ },
+ {
+  "arguments": "https://github.com/a/b/issues/5",
+  "options": {},
+  "sha256": "0e51e000d1778691d08cd46071ddd6f1f84efd23d5529480101be149635cd446"
+ },
+ {
+  "arguments": "https://github.com/a/b/pull/5?x=1#y",
+  "options": {},
+  "sha256": "32e12ae3e6d4d3dfe4158afe5087d2d5d721244af8c21394c8403e38b158bd02"
+ },
+ {
+  "arguments": "https://gitlab.com/a/b/-/merge_requests/5",
+  "options": {},
+  "sha256": "8545b70cbe004f8fb77efd4a113ef4e6d9513ace26684ef570d4dce8548def4b"
+ },
+ {
+  "arguments": "https://gitlab.com/a/b/-/merge_requests/5 --comment",
+  "options": {},
+  "sha256": "e77c0a08a2549ef37e3abbdfaf9a732bff35c40de87593e50fc723b049264098"
+ },
+ {
+  "arguments": "#abc",
+  "options": {},
+  "sha256": "9a05204132ac5716662ef47b9958dc756d61bbecae83148a7699932cdf911594"
+ },
+ {
+  "arguments": "123abc",
+  "options": {},
+  "sha256": "1f71de982acc0cd9bbbdbd11df65f1e3973fb73ef3823140d1f38b861ed1b0ec"
+ },
+ {
+  "arguments": "-5",
+  "options": {},
+  "sha256": "15f3052600efe38ea6fb8bc993fd49065b41092981c9b8effad528266b2ae3bc"
+ },
+ {
+  "arguments": "!7",
+  "options": {},
+  "sha256": "558c720546e4bcca420caa413ecf9dc28e5055908ada8ec26477b9d2272ebc31"
+ },
+ {
+  "arguments": "high low",
+  "options": {},
+  "sha256": "593ade592eb0b32375f025461932c581b693d5f4cd23e76ddd99b35f67e8900b"
+ },
+ {
+  "arguments": "--max-findings 3 high a.py",
+  "options": {},
+  "sha256": "676f9f1c40ce4e1bdbf833a68119de0735b39641bab0e542a48530ed2eb77310"
+ },
+ {
+  "arguments": "a.py --max-findings 3",
+  "options": {},
+  "sha256": "676f9f1c40ce4e1bdbf833a68119de0735b39641bab0e542a48530ed2eb77310"
+ },
+ {
+  "arguments": "123 --comment",
+  "options": {},
+  "sha256": "6935ce2086ea49f2678908d1ea0160184a77f143fc90ddb1cbd0e964fca95c3a"
+ },
+ {
+  "arguments": "!7 --comment",
+  "options": {},
+  "sha256": "26eb34abd54487464707a3691136e5e4e304dff7357f83c401ffe7e3b4e07317"
+ },
+ {
+  "arguments": "http://ghe.corp.com/a/b/pull/5/files?x=1",
+  "options": {},
+  "sha256": "89050758cc03f5718a5e550e50f09a5b1cb9cbe0c6df5af203d4347205d6160a"
+ },
+ {
+  "arguments": "https://gitlab.corp.com/g/sub/p/-/merge_requests/5/diffs?x=1",
+  "options": {},
+  "sha256": "a5c2ff42f7aba94790e229417b7d7e9884c495d954d00f09a3a1301ec87e7867"
+ },
+ {
+  "arguments": "https://github.com/a/b/pull/5/",
+  "options": {},
+  "sha256": "271ffe1069a70f4ec239496af612f004d7525ea4247a421087b4ec9fba245f64"
+ },
+ {
+  "arguments": "https://github.com/a/b.c-d_e/pull/5/commits/abc",
+  "options": {},
+  "sha256": "5025f75ec56bd3637503b772292c5bec035bf6eabde53fee2fc92651fd8178d4"
+ },
+ {
+  "arguments": "!abc",
+  "options": {},
+  "sha256": "b756f99e77e2a7c5eb3bb467d26eccda0939ca1c57865bc07d4c5a51255c0816"
+ },
+ {
+  "arguments": "!7 foo",
+  "options": {},
+  "sha256": "03418fb398b0c17f584c6e4af18db5223895f66d13cce8eaa6c4e99c0bd34a65"
+ },
+ {
+  "arguments": "https://github.com/a/b/pull/5 extra",
+  "options": {},
+  "sha256": "a40c300fd3428e81e786910ff5a05365cf4310d2ee04129e5c8c620d7df8c827"
+ },
+ {
+  "arguments": "foo 123",
+  "options": {},
+  "sha256": "2747db7f611444ee0bb922fedb39e07d8f3f79e624a3b4b1482e95470c498958"
+ },
+ {
+  "arguments": "http://gitlab.com/a/b/-/merge_requests/5",
+  "options": {},
+  "sha256": "a2e965a1a5afb76029fca4ec4baa1aa848259ed9d4e77b24bf5de52c46f1bf04"
+ },
+ {
+  "arguments": "HTTPS://GitHub.com/A/B/pull/5",
+  "options": {},
+  "sha256": "406a599f4bd0cdfd03ef7ecbebd82a6bd6eb29f70e34c1f5524158fc54647051"
+ },
+ {
+  "arguments": "https://gitlab.com/a/b/-/merge_requests/5/ --comment",
+  "options": {},
+  "sha256": "c6a91aff46b2b698915144a864889c4381956e4e7b222e0d906223eec9766bde"
+ },
+ {
+  "arguments": "https://github.com/a/b/pull/5#issuecomment-1",
+  "options": {},
+  "sha256": "583aefb79de2a993e1b95fb61e37e160c24764d9804555ec477b6d55c17f32ec"
+ },
+ {
+  "arguments": "https://github.com/a/b/pull/05",
+  "options": {},
+  "sha256": "7be83d2ffb2e46ad0cf38f7bf2a858d2bdbf492ead0534ec4018992a62a2d516"
+ },
+ {
+  "arguments": "https://github.com/a/b/c/pull/5",
+  "options": {},
+  "sha256": "013fd70d32326ba1ef3f07bb02a02f254915a9320ea9b11fefe16f8f90883743"
+ },
+ {
+  "arguments": "123 --fix",
+  "options": {},
+  "sha256": "1508d4329cef8ca0886e2f3dfd9b07157a9d8bf52891090f6d191d2cb71b8c3a"
+ },
+ {
+  "arguments": "123 --fix --comment",
+  "options": {},
+  "sha256": "e338ba189e6c809583023d42ff09f61454ba585a157901dfc72138f192f69860"
+ },
+ {
+  "arguments": "!7 --fix",
+  "options": {},
+  "sha256": "b24a030516fe87d295e8896374a75babe77b9c2765ac2aead1693e9316bc9ad1"
+ },
+ {
+  "arguments": "https://github.com/a/b/pull/5 --comment",
+  "options": {},
+  "sha256": "4c9121d732a4dbf66f51ef5d3f919ef3957ad559b3ebb2f2c4cf7648cfe3ad75"
+ },
+ {
+  "arguments": "https://github.com/a/b/pull/5 --fix",
+  "options": {},
+  "sha256": "4562ce784ae248156b6fa7ecea5232b7cffc32548b2139764b8e76fb729e319d"
+ },
+ {
+  "arguments": "https://ghe.corp.com/a/b/pull/5 --comment",
+  "options": {},
+  "sha256": "53b43b6651e3dd38917ea06ade75101e0f3c28f5d921990e69de4af230a4011a"
+ },
+ {
+  "arguments": "!7 --fix --comment",
+  "options": {},
+  "sha256": "bba5d1cffe58935774e9839d74c41b2f12da840526c1725f73b85934baddf895"
+ },
+ {
+  "arguments": "https://gitlab.com/a/b/-/merge_requests/5 --fix",
+  "options": {},
+  "sha256": "118889078b77128cda12800c65fd082db99d5728840e831dbd4f7d257419770e"
+ },
+ {
+  "arguments": "low 123 --comment",
+  "options": {},
+  "sha256": "c5f1045a9cd2556e4b5f43b023774ee4a98da21b0a314ace29e2ce6bc7b07188"
+ },
+ {
+  "arguments": "a.py --comment --fix",
+  "options": {},
+  "sha256": "35fa79d6f3dc444b03fe170a5177842e39d3a8a2602158282f3bd9ee603d1dcc"
+ },
+ {
+  "arguments": "xhigh a.py",
+  "options": {},
+  "sha256": "bc8c064a80d875dc081ac915ed2a134121c3ce7225839e92c44c5e59e4126c6d"
+ },
+ {
+  "arguments": "low",
+  "options": {
+   "last_level": null,
+   "last_max_findings": null
+  },
+  "sha256": "82e8ff9e4dc59c3a8a968116e19d6fe8d5d83ae2cf3716e80dc8b7003500716a"
+ },
+ {
+  "arguments": "",
+  "options": {
+   "last_level": "low",
+   "last_max_findings": null
+  },
+  "sha256": "ca454b6675fa0650840107e98a9827cedd645d30a0e1a7f3019dd9a5c0106a88"
+ },
+ {
+  "arguments": "--max-findings 3",
+  "options": {
+   "last_level": "low",
+   "last_max_findings": null
+  },
+  "sha256": "8716d7efa112cf69594926e068347704fdb8464fd113c3df9614d08932f79551"
+ },
+ {
+  "arguments": "",
+  "options": {
+   "last_level": "low",
+   "last_max_findings": 3
+  },
+  "sha256": "1884f20753bd55099fea6ad2babc7a6c6cc660ddaf9884dbd4c97df4165131e6"
+ },
+ {
+  "arguments": "xhigh a.py",
+  "options": {
+   "last_level": "low",
+   "last_max_findings": 3
+  },
+  "sha256": "df166ec27fd65000682dd7c0c16156b8447fcc53c964c21a4be4ff46d7fdfcb1"
+ },
+ {
+  "arguments": "",
+  "options": {
+   "last_level": "xhigh",
+   "last_max_findings": 3
+  },
+  "sha256": "32053a9d4f1fbc63f18a385b3a94286314afff627185080c27df264663bb6c52"
+ },
+ {
+  "arguments": "--max-findings default",
+  "options": {
+   "last_level": "xhigh",
+   "last_max_findings": 3
+  },
+  "sha256": "605d1c34ef117c1cb04d997c4aa6974146485ce98b5d9078bace81f6bc1dd55e"
+ },
+ {
+  "arguments": "",
+  "options": {
+   "last_level": "xhigh",
+   "last_max_findings": null
+  },
+  "sha256": "605d1c34ef117c1cb04d997c4aa6974146485ce98b5d9078bace81f6bc1dd55e"
+ },
+ {
+  "arguments": "medium",
+  "options": {
+   "last_level": "xhigh",
+   "last_max_findings": null
+  },
+  "sha256": "6366907a9352d8b7b9a43dedd7003de2f1b52ab64ca39aa1297255f19d6338b8"
+ },
+ {
+  "arguments": "",
+  "options": {
+   "last_level": "medium",
+   "last_max_findings": null
+  },
+  "sha256": "de3b72d8e628a9b4427c3e142b925a078077a999201a1813c95a3319de76e58e"
+ },
+ {
+  "arguments": "--max-findings all",
+  "options": {
+   "last_level": null,
+   "last_max_findings": null
+  },
+  "sha256": "3bb82621b675724d166cfaba3dfcf8a3c6923af4b71152c0ab33825b1f660f69"
+ },
+ {
+  "arguments": "",
+  "options": {
+   "last_level": null,
+   "last_max_findings": "all"
+  },
+  "sha256": "d015f99d6912d96dfe5fcd55ac716235602c01e27fb4a3a3006dedc2ddfc4a07"
+ },
+ {
+  "arguments": "ultra --max-findings abc a.py",
+  "options": {
+   "last_level": null,
+   "last_max_findings": "all"
+  },
+  "sha256": "d795751ce8b3e0437710255b0445595f5fae6970aa2974dd4658d44d97e78223"
+ },
+ {
+  "arguments": "low --max-findings 5",
+  "options": {
+   "last_level": null,
+   "last_max_findings": "all"
+  },
+  "sha256": "1adf91298a05e57353369c62d988ea2b65863bdbd91e45af36aad5d9f222c3ba"
+ },
+ {
+  "arguments": "--max-findings 0",
+  "options": {
+   "last_level": "low",
+   "last_max_findings": 5
+  },
+  "sha256": "ee540fae093e4bf782a1b62256115fa9de0f26a33c8899ca3ab966b43d383307"
+ },
+ {
+  "arguments": "--max-findings 1",
+  "options": {
+   "last_level": null,
+   "last_max_findings": null
+  },
+  "sha256": "4bb8473739e3e44957becf8ac1916fb1d771f1af50ae416724b77d77430ab59f"
+ },
+ {
+  "arguments": "",
+  "options": {
+   "last_level": null,
+   "last_max_findings": 1
+  },
+  "sha256": "99abd4cd25f31969beec2f3b64d4ed179564f2355451ef5638e71b010bf74ea3"
+ },
+ {
+  "arguments": "--max-findings 2 --max-findings zzz",
+  "options": {
+   "last_level": null,
+   "last_max_findings": 1
+  },
+  "sha256": "b875e1c6b1018eb1556863c2832c1e47d24e8fa8032ac3540d33948b590bd8a6"
+ },
+ {
+  "arguments": "--max-findings zzz --max-findings 2",
+  "options": {
+   "last_level": null,
+   "last_max_findings": 1
+  },
+  "sha256": "64264082493e1ca942cab28e46c8bbfa526e493efef965d752c47169ce528721"
+ },
+ {
+  "arguments": "--comment",
+  "options": {
+   "gitlab_repo": true
+  },
+  "sha256": "e9f952d7b8330d065a6999da85ccc44b61104b54430ae7a09c659e670c7070e6"
+ },
+ {
+  "arguments": "--comment",
+  "options": {
+   "gitlab_repo": false
+  },
+  "sha256": "15965e2bb603c51635cb5dfd44fdd827aa52535d690d634dfb6850d6a9f7c624"
+ },
+ {
+  "arguments": "123 --comment",
+  "options": {
+   "gitlab_repo": true
+  },
+  "sha256": "15c5846ed6af172e1338168ce6fda652339fdedcf49da1dfe2e87af55b5c9209"
+ },
+ {
+  "arguments": "!7",
+  "options": {
+   "gitlab_repo": true
+  },
+  "sha256": "558c720546e4bcca420caa413ecf9dc28e5055908ada8ec26477b9d2272ebc31"
+ },
+ {
+  "arguments": "123",
+  "options": {
+   "gitlab_repo": true
+  },
+  "sha256": "8c5aab321f2ff36211c6a4da8d3309ea3086726f0418b9fd66c922f0829b19a9"
+ },
+ {
+  "arguments": "",
+  "options": {
+   "gitlab_repo": true
+  },
+  "sha256": "6366907a9352d8b7b9a43dedd7003de2f1b52ab64ca39aa1297255f19d6338b8"
+ },
+ {
+  "arguments": "!7 --comment",
+  "options": {
+   "gitlab_repo": false
+  },
+  "sha256": "26eb34abd54487464707a3691136e5e4e304dff7357f83c401ffe7e3b4e07317"
+ },
+ {
+  "arguments": "",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "5226308bbac69dfeb4b0964f76fa10ce1eee4a744b48de4a6e4bab73c30618bd"
+ },
+ {
+  "arguments": "",
+  "options": {
+   "review_md": [
+    "76100629a33d0882118dabd2bf241c5f9a32ce9b",
+    "REVIEW.md"
+   ]
+  },
+  "sha256": "e96820e999b7b7779ceda3c4681d5f7ce1468177243acc3c8113000892ce885d"
+ },
+ {
+  "arguments": "low",
+  "options": {
+   "review_md": [
+    "76100629a33d0882118dabd2bf241c5f9a32ce9b",
+    "REVIEW.md"
+   ]
+  },
+  "sha256": "13f308b6dfd184a5dd8a63fe037978cc5eb4dd7c1e8b0bb4756ed1bfa55f2449"
+ },
+ {
+  "arguments": "max",
+  "options": {
+   "review_md": [
+    "76100629a33d0882118dabd2bf241c5f9a32ce9b",
+    "REVIEW.md"
+   ]
+  },
+  "sha256": "51e3696184d25b7e79d1bc1b8cc04ad1e3e6368a95b309a89e031305df1b559a"
+ },
+ {
+  "arguments": "max",
+  "options": {
+   "review_md": [
+    "76100629a33d0882118dabd2bf241c5f9a32ce9b",
+    "REVIEW.md"
+   ],
+   "agent": false
+  },
+  "sha256": "780ac35496b4b27f1eac821ea8f12d362d117fe0f1486c960ca8698b62dad680"
+ },
+ {
+  "arguments": "xhigh",
+  "options": {
+   "review_md": [
+    "76100629a33d0882118dabd2bf241c5f9a32ce9b",
+    "REVIEW.md"
+   ]
+  },
+  "sha256": "62747e51d16d072d5f2413b873ee97c93d272fa8ce7e72101b7be7145455f5a9"
+ },
+ {
+  "arguments": "--fix --comment",
+  "options": {
+   "review_md": [
+    "76100629a33d0882118dabd2bf241c5f9a32ce9b",
+    "REVIEW.md"
+   ]
+  },
+  "sha256": "12a246eb8f609b3d31a3e7385d9503831a23bfa1c7d5fd4cddc6e68587575932"
+ },
+ {
+  "arguments": "123",
+  "options": {
+   "review_md": [
+    "76100629a33d0882118dabd2bf241c5f9a32ce9b",
+    "REVIEW.md"
+   ]
+  },
+  "sha256": "ad43d997841206ce21299b961fc00e5e3138f55895c8431bb305cdfff280f5ab"
+ },
+ {
+  "arguments": "a.py",
+  "options": {
+   "review_md": [
+    "76100629a33d0882118dabd2bf241c5f9a32ce9b",
+    "REVIEW.md"
+   ]
+  },
+  "sha256": "09723e36426ce4953891743b8b08c2874cfea24344f81537d55acdf10044ffff"
+ },
+ {
+  "arguments": "!7",
+  "options": {
+   "review_md": [
+    "76100629a33d0882118dabd2bf241c5f9a32ce9b",
+    "REVIEW.md"
+   ]
+  },
+  "sha256": "481bf17d11f96e6dfa26fd428c7f784ffec0a84a83d269bae24d2ddb2c8fad90"
+ },
+ {
+  "arguments": "",
+  "options": {
+   "review_md": [
+    "655b0e559081baf7f1970014147c1aa7e2b3cb07",
+    "REVIEW.md"
+   ]
+  },
+  "sha256": "40041658fb9bfe50edfe3206b250238b790b13f88cf7901746cd53d0d29789ab"
+ },
+ {
+  "arguments": "",
+  "options": {
+   "review_md": [
+    "3fa996bd6e026f04235fe61f5429b8b2628fcb35",
+    "REVIEW.md"
+   ]
+  },
+  "sha256": "d1d7be6dbdd23ac0252735d0be96f713d241e9437f0b044310194b4fe0c96688"
+ },
+ {
+  "arguments": "",
+  "options": {
+   "review_md": [
+    "3ea52c213fced6b8870528048b9eff55df81ef45",
+    "REVIEW.md"
+   ]
+  },
+  "sha256": "fd519161ba177863aabb3ca0e232b106f864fa950ccca38929796e903a13d66d"
+ },
+ {
+  "arguments": "",
+  "options": {
+   "review_md": [
+    "24ca9a8e7757061954136672ffd8581b4d334a46",
+    "review.md"
+   ]
+  },
+  "sha256": "c851940cecf75bc24d8eb839f2048f35a610f1802962ec332884d4acd8ef9998"
+ },
+ {
+  "arguments": "https://github.com/a/b/pull/5",
+  "options": {
+   "review_md": [
+    "0000000000000000000000000000000000000000",
+    "REVIEW.md"
+   ]
+  },
+  "sha256": "7a18cd2ba65bbfddbf110544d503ff9ea1689e2bd1d0dabbf009bb5ece3e9b61"
+ },
+ {
+  "arguments": "https://gitlab.com/a/b/-/merge_requests/5",
+  "options": {
+   "review_md": [
+    "0000000000000000000000000000000000000000",
+    "REVIEW.md"
+   ]
+  },
+  "sha256": "8545b70cbe004f8fb77efd4a113ef4e6d9513ace26684ef570d4dce8548def4b"
+ },
+ {
+  "arguments": "high --max-findings ٣",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "f19e874b80f4a83b48c1831e79a387204b14f67747bb25d9c522d4ec8e08fe90"
+ },
+ {
+  "arguments": "high --max-findings 3",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "cfca0c5fe7e426570260d63d903861144b5b204600417d5ad43e5e1a6c8218cf"
+ },
+ {
+  "arguments": "high ٣",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "751784c660219b09ec9e1954bcfda97d6e19ac651c3965b8ada6a343d8acf90e"
+ },
+ {
+  "arguments": "high !٣",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "2061e83eadd7de0a502fe769672147181930eca68039e6d4e259c508699cd88a"
+ },
+ {
+  "arguments": "high https://github.com/a/b/pull/٣",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "08ef7ee5a59d8e01164c4af0e034ac1123a1a02ea72192c6e6b4177882f5b1a4"
+ },
+ {
+  "arguments": "high https://ghe.example.com/a/b/pull/٣",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "b693d0a102c02d2bebfc0e056b125df180431c3a4551483cf7de9cf46a68cd31"
+ },
+ {
+  "arguments": "high https://gitlab.com/a/b/-/merge_requests/٣",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "072405a6c9eecb45b459065560132c426a5da5a7f915d117aae0d391e7d392b6"
+ },
+ {
+  "arguments": "high https://github.com/a/b/pull/3",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "26d64be8dcb4bcf970020eb097f6c43eba231f2167c789cfd87fe72aa3424a14"
+ },
+ {
+  "arguments": "high https://example.com/foo",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "830409c364bd2260e92ee63f184363ae6eacd6aaf0d93a711f89a81b47114159"
+ },
+ {
+  "arguments": "high http://x",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "8ccd6629b031b9f129d50f54d4e15cd76ca91b261a80a7a40e0e251ad833e1fb"
+ },
+ {
+  "arguments": "high https://github.com/a/b",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "a1818d587953f59aee67d4ebace00344648d7141f5c90a59b0e3701ba61d6b83"
+ },
+ {
+  "arguments": "high ftp://x/y",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "5a7b28e8c376ee6aad7a002ae6792ee39d765a01ff703b315c2ee52d99740399"
+ },
+ {
+  "arguments": "high docs/a.py",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "e28daa75504cc31909fa0036e71828e0a862d74afe948868c886ff32f9c092db"
+ },
+ {
+  "arguments": "high https:/x",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "5f13401da34976365ea37119169b4ef3736cc60913245dd9c19d6adec39daa51"
+ },
+ {
+  "arguments": "high HTTPS://github.com/a/b/pull/3",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "3e37c0901d2bff2cc1a8cb798d8e39007dc6da9eb662550dc09595570c13bfa6"
+ },
+ {
+  "arguments": "high gitlab.com/a/b/-/merge_requests/3",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "efed699358fc007959175d8bb1c89a7f05db1f1fc14080b79161f636438bac8c"
+ },
+ {
+  "arguments": "high https://github.com/a/b/pull/3 extra",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "52fac4071767df647f97133da8ab719a6b6e430f5ca7a47092258a39aec4d5d8"
+ },
+ {
+  "arguments": "high https://github.com/a/b/pull/٣",
+  "options": {
+   "review_md": [
+    "aeb3f70b2d882852f2a38d653834e5a87d893594",
+    "ReView.md"
+   ]
+  },
+  "sha256": "08ef7ee5a59d8e01164c4af0e034ac1123a1a02ea72192c6e6b4177882f5b1a4"
+ },
+ {
+  "arguments": "high https://example.com/foo",
+  "options": {
+   "review_md": [
+    "aeb3f70b2d882852f2a38d653834e5a87d893594",
+    "ReView.md"
+   ]
+  },
+  "sha256": "830409c364bd2260e92ee63f184363ae6eacd6aaf0d93a711f89a81b47114159"
+ },
+ {
+  "arguments": "high http://x",
+  "options": {
+   "review_md": [
+    "aeb3f70b2d882852f2a38d653834e5a87d893594",
+    "ReView.md"
+   ]
+  },
+  "sha256": "8ccd6629b031b9f129d50f54d4e15cd76ca91b261a80a7a40e0e251ad833e1fb"
+ },
+ {
+  "arguments": "high https://github.com/a/b",
+  "options": {
+   "review_md": [
+    "aeb3f70b2d882852f2a38d653834e5a87d893594",
+    "ReView.md"
+   ]
+  },
+  "sha256": "a1818d587953f59aee67d4ebace00344648d7141f5c90a59b0e3701ba61d6b83"
+ },
+ {
+  "arguments": "high ftp://x/y",
+  "options": {
+   "review_md": [
+    "aeb3f70b2d882852f2a38d653834e5a87d893594",
+    "ReView.md"
+   ]
+  },
+  "sha256": "1ddd548bc8ed6678d2c370bb1983abec8bd23fb685d64914b8cbd18d0d0395f5"
+ },
+ {
+  "arguments": "high docs/a.py",
+  "options": {
+   "review_md": [
+    "aeb3f70b2d882852f2a38d653834e5a87d893594",
+    "ReView.md"
+   ]
+  },
+  "sha256": "d4d0d0de9238721081e9b7bdf29f344342ac86346a9404725d9d2449ff6d0def"
+ },
+ {
+  "arguments": "high https:/x",
+  "options": {
+   "review_md": [
+    "aeb3f70b2d882852f2a38d653834e5a87d893594",
+    "ReView.md"
+   ]
+  },
+  "sha256": "0609e7f7d2b1d88031da94fbbc017ce9a1ac7e737cc71400b7edb3dd54bd40aa"
+ },
+ {
+  "arguments": "high HTTPS://github.com/a/b/pull/3",
+  "options": {
+   "review_md": [
+    "aeb3f70b2d882852f2a38d653834e5a87d893594",
+    "ReView.md"
+   ]
+  },
+  "sha256": "3e37c0901d2bff2cc1a8cb798d8e39007dc6da9eb662550dc09595570c13bfa6"
+ },
+ {
+  "arguments": "high gitlab.com/a/b/-/merge_requests/3",
+  "options": {
+   "review_md": [
+    "aeb3f70b2d882852f2a38d653834e5a87d893594",
+    "ReView.md"
+   ]
+  },
+  "sha256": "7a5651ef7aff3977778d72fd6a92673cf0e19d7c3b415667db9e9ca3d74caa0d"
+ },
+ {
+  "arguments": "high https://github.com/a/b/pull/3 extra",
+  "options": {
+   "review_md": [
+    "aeb3f70b2d882852f2a38d653834e5a87d893594",
+    "ReView.md"
+   ]
+  },
+  "sha256": "52fac4071767df647f97133da8ab719a6b6e430f5ca7a47092258a39aec4d5d8"
+ },
+ {
+  "arguments": "high docs/a.py https://x/y",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "a7caa4ec6bc5414b4959ff1286def187bb27c59f60b2ce336428491a330ced1d"
+ },
+ {
+  "arguments": "high Http://x",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "2847e9cb46316a2f518621fc31efe3640d376f0e200cbe539c66cfa237f7141e"
+ },
+ {
+  "arguments": "high http://",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "31e6293ff117fa10931d7530e0b65828390058fc16bfc302d1985584010315c0"
+ },
+ {
+  "arguments": "high  https://x/y",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "56a02f7d93600ced317077166f4c0c849cd584b2eb888ab63bde13c8c5dd9cb1"
+ }
+]

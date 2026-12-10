@@ -38,7 +38,8 @@ jobs:
               "plugin: orchestrate",
               "plugin: github-supplement",
               "plugin: bag-o-agents",
-              "plugin: agent-citizenship"
+              "plugin: agent-citizenship",
+              "plugin: ersatz"
             ]
           exclusive-sets: |
             [
