@@ -1127,5 +1127,33 @@
    ]
   },
   "sha256": "8545b70cbe004f8fb77efd4a113ef4e6d9513ace26684ef570d4dce8548def4b"
+ },
+ {
+  "arguments": "high --max-findings ٣",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "f19e874b80f4a83b48c1831e79a387204b14f67747bb25d9c522d4ec8e08fe90"
+ },
+ {
+  "arguments": "high --max-findings 3",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "cfca0c5fe7e426570260d63d903861144b5b204600417d5ad43e5e1a6c8218cf"
+ },
+ {
+  "arguments": "high ٣",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "751784c660219b09ec9e1954bcfda97d6e19ac651c3965b8ada6a343d8acf90e"
+ },
+ {
+  "arguments": "high !٣",
+  "options": {
+   "review_md": "not followed"
+  },
+  "sha256": "2061e83eadd7de0a502fe769672147181930eca68039e6d4e259c508699cd88a"
  }
 ]

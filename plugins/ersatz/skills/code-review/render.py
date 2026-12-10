@@ -94,7 +94,7 @@ def parse_max_findings(value):
     lowered = value.lower()
     if lowered in ("default", "all"):
         return lowered
-    if re.fullmatch(r"\d+", value) and int(value) > 0:
+    if re.fullmatch(r"[0-9]+", value) and int(value) > 0:
         return int(value)
     return None
 
@@ -148,14 +148,14 @@ def glab_note(number=None, project=None):
 def read_target(target, gitlab_repo):
     """Describe a pull or merge request named by the target's first word."""
     first = target.split(" ", 1)[0] if target else ""
-    if re.fullmatch(r"\d+", first) and not gitlab_repo:
+    if re.fullmatch(r"[0-9]+", first) and not gitlab_repo:
         return {
             "host": "github", "other_repo": False,
             "what": "GitHub pull request " + first,
             "command": "gh pr diff " + first,
             "api": ("{owner}/{repo}", first),
         }
-    number = re.fullmatch(r"!?(\d+)", first)
+    number = re.fullmatch(r"!?([0-9]+)", first)
     if number and (first.startswith("!") or gitlab_repo):
         n = number.group(1)
         return {
