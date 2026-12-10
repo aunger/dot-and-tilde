@@ -65,19 +65,19 @@ FIX_ONLY = (
 )
 
 GITHUB_COM_PULL = re.compile(
-    r"^https?://((?:www\.)?github\.com)/([^/\s]+)/([^/\s]+)/pull/(\d+)(?:[/?#].*)?$"
+    r"^https?://((?:www\.)?github\.com)/([^/\s]+)/([^/\s]+)/pull/([0-9]+)(?:[/?#].*)?$"
 )
 OTHER_HOST_PULL = re.compile(
-    r"^https?://([^/\s]+)/([^/\s]+)/([^/\s]+)/pull/(\d+)(?:[/?#].*)?$"
+    r"^https?://([^/\s]+)/([^/\s]+)/([^/\s]+)/pull/([0-9]+)(?:[/?#].*)?$"
 )
 GITLAB_MERGE_REQUEST = re.compile(
-    r"^(https?://[^/\s]+/[^?#\s]+?)/-/merge_requests/(\d+)(?:[/?#].*)?$"
+    r"^(https?://[^/\s]+/[^?#\s]+?)/-/merge_requests/([0-9]+)(?:[/?#].*)?$"
 )
 # The built-in reads a remote as gitlab.com's when it is a URL with a lower-case
 # http, https, ssh or git scheme, any user and any port, or a git@host: address,
 # and the host is gitlab.com or www.gitlab.com in any letter case.
 GITLAB_COM_REMOTE = re.compile(
-    r"^(?:(?:https?|ssh|git)://(?:[^@/]*@)?(?i:(?:www\.)?gitlab\.com)(?::\d+)?/"
+    r"^(?:(?:https?|ssh|git)://(?:[^@/]*@)?(?i:(?:www\.)?gitlab\.com)(?::[0-9]+)?/"
     r"|git@(?i:(?:www\.)?gitlab\.com):)")
 
 

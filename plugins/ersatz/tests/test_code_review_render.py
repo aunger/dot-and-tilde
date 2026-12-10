@@ -116,7 +116,9 @@ class Repository(unittest.TestCase):
         for url in ("https://github.com/a/b.git", "https://gitlab.example.com/a/b.git",
                     "ssh://git@gitlab.corp.io:2222/a/b.git", "gl@gitlab.com:a/b.git",
                     "Git@gitlab.com:a/b.git", "gitlab.com:a/b.git", "HTTPS://gitlab.com/a/b.git",
-                    "https://notgitlab.com/a/b.git", "https://gitlab.com.evil.com/a/b.git"):
+                    "https://notgitlab.com/a/b.git", "https://gitlab.com.evil.com/a/b.git",
+                    "ssh://git@gitlab.com:\u0662\u0662/a/b.git",
+                    "https://gitlab.com:\u0664\u0664\u0663/a/b.git"):
             with self.subTest(url=url):
                 self.git("remote", "add", "origin", url)
                 self.assertFalse(render.inspect_repository()[0])
