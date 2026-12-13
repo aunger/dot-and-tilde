@@ -3,8 +3,9 @@ r"""link_gh_issues.py: set semantic links between GitHub issues via the REST API
 
 GitHub models "blocked by" and "blocking" natively, but no tool an agent has can
 write them: the GitHub MCP server has `sub_issue_write` for hierarchy and nothing
-for `/dependencies/blocked_by`. This script writes the native link, so it shows in
-the issue sidebar and answers the `-is:blocked` search filters.
+for `/dependencies/blocked_by` or `/relates_to`. This script writes the native
+link, so it shows in the issue sidebar and answers the `-is:blocked` search
+filters.
 
 Follows `update_gh_labels.sh` (issue #710) and
 `delete_gh_comment.sh` (issue #658): a plain REST call for
@@ -20,14 +21,20 @@ named in the positional arguments:
     --blocks REF        REF cannot proceed until the subject is done
     --parent-of REF     REF becomes a sub-issue of the subject
     --child-of REF      the subject becomes a sub-issue of REF
+    --related REF       the subject and REF are related
 
 GitHub serves one write direction per pair (`POST .../dependencies/blocked_by`
 and `POST .../sub_issues`; there is no POST to `.../dependencies/blocking`), so
 `--blocks` and `--child-of` are applied by writing to REF's endpoint with the
 subject as the operand.
 
-Both endpoint families take a database id rather than an issue number, so a REF
-is resolved through a GET before the write.
+A related link has no direction: `GET .../relates_to` on either issue lists the
+other, and `DELETE .../relates_to/{id}` removes it from either side. So
+`--related` has no inverse flag, and is always written to the subject's
+endpoint.
+
+All three endpoint families take a database id rather than an issue number, so
+a REF is resolved through a GET before the write.
 
 An issue gets exactly one parent
 --------------------------------
@@ -43,16 +50,16 @@ naming the issue about to lose the child, unless `--replace-parent` is given.
 Pull requests are not linkable
 ------------------------------
 
-GitHub takes issues only, on both sides of both link types; all four positions
-answer 422. A pull request in any position is refused before the call. Link the
+GitHub takes issues only, on both sides of every link type; each position
+answers 422. A pull request in any position is refused before the call. Link the
 issue the pull request resolves instead.
 
 Relations this script does not handle
 ------------------------------------
 
 "Closes" (a pull request closing an issue) and "duplicate of" both exist, and
-both have an API. Neither has the shape the four relations above share, so
-neither is offered here.
+both have an API. Neither has the shape the relations above share, so neither is
+offered here.
 
 Set "closes" with a closing keyword in the pull request description. Set
 "duplicate of" by closing the issue with the duplicate state reason.
@@ -65,7 +72,7 @@ Usage
     link_gh_issues.py add <owner> <repo> <issue> \
         [--blocked-by REF]... [--blocks REF]... \
         [--parent-of REF]... [--child-of REF]... \
-        [--replace-parent] [--dry-run]
+        [--related REF]... [--replace-parent] [--dry-run]
 
     link_gh_issues.py remove <owner> <repo> <issue> \
         [--blocked-by REF]... ... [--dry-run]
@@ -505,11 +512,11 @@ class Relation:
     GitHub writes each pair of relations from one side only, so `inverted`
     records whether the endpoint is called on the subject or on the other
     issue. Everything else about a relation follows from `family`, which keeps
-    the four flags from needing four hand-written code paths.
+    the flags from needing a hand-written code path each.
     """
 
     flag: str
-    family: str  # "dependency" or "sub-issue"
+    family: str  # "dependency", "sub-issue" or "related"
     inverted: bool
     # Rendered as "<subject> <phrase> <other>" in reports.
     phrase: str
@@ -520,18 +527,20 @@ RELATIONS = (
     Relation("--blocks", "dependency", True, "blocks"),
     Relation("--parent-of", "sub-issue", False, "is the parent of"),
     Relation("--child-of", "sub-issue", True, "is a sub-issue of"),
+    # Undirected, so it needs no inverted twin; see the module docstring.
+    Relation("--related", "related", False, "is related to"),
 )
 
 RELATION_BY_FLAG = {relation.flag: relation for relation in RELATIONS}
 
-# All four flags share one argparse destination so the report comes out in the
+# All the flags share one argparse destination so the report comes out in the
 # order the flags were typed; `action="append"` would give one list per flag,
 # recoverable only in RELATIONS order.
 LINKS_DEST = "links"
 
 
 class RelationAction(argparse.Action):
-    """Record `(relation, ref)` in call order, across all four relation flags."""
+    """Record `(relation, ref)` in call order, across all the relation flags."""
 
     def __call__(self, parser, namespace, values, option_string=None):
         links = getattr(namespace, LINKS_DEST, None)
@@ -544,7 +553,8 @@ class RelationAction(argparse.Action):
 def members_path(family: str, holder: Issue) -> str:
     """The endpoint listing what is already linked to `holder` in `family`."""
     base = f"/repos/{holder.owner}/{holder.repo}/issues/{holder.number}"
-    return f"{base}/dependencies/blocked_by" if family == "dependency" else f"{base}/sub_issues"
+    tail = {"dependency": "dependencies/blocked_by", "sub-issue": "sub_issues"}
+    return f"{base}/{tail.get(family, 'relates_to')}"
 
 
 def parent_of(issue: Issue, token: str) -> tuple[int, str] | None:
@@ -599,7 +609,7 @@ def add_link(
     `replace_parent` is meaningful only for the sub-issue family, which is the
     only one with a one-per-issue rule to break; see `run_change`.
     """
-    key = "issue_id" if family == "dependency" else "sub_issue_id"
+    key = "sub_issue_id" if family == "sub-issue" else "issue_id"
     body: dict[str, object] = {key: other.id}
     if replace_parent and family == "sub-issue":
         body["replace_parent"] = True
@@ -613,17 +623,32 @@ def add_link(
 
 
 def remove_link(family: str, holder: Issue, other: Issue, token: str) -> None:
-    """Delete the link. The two families disagree on where the operand goes.
+    """Delete the link. The families disagree on where the operand goes.
 
-    A 404 is left alone here, unlike in `add_link`: the goal state is the link
-    being absent, and a delete that 404s has reached it. That is how
-    `update_gh_labels.sh` reads 404 on its own remove.
+    For blocking links and sub-issues a 404 is left alone here, unlike in
+    `add_link`: the goal state is the link being absent, and a delete that 404s
+    has reached it. That is how `update_gh_labels.sh` reads 404 on its own
+    remove.
+
+    A related link is the exception. Its DELETE answers 200 when the link is
+    already absent (aunger/dot-and-tilde#90, section 4), and 404 when
+    `issue_id` names no issue, leaving the link in place
+    (aunger/dot-and-tilde#104), so there a 404 is a failure.
     """
     base = f"/repos/{holder.owner}/{holder.repo}/issues/{holder.number}"
+    if family == "sub-issue":
+        api("DELETE", f"{base}/sub_issue", token, {"sub_issue_id": other.id})
+        return
     if family == "dependency":
         api("DELETE", f"{base}/dependencies/blocked_by/{other.id}", token)
-    else:
-        api("DELETE", f"{base}/sub_issue", token, {"sub_issue_id": other.id})
+        return
+    status, payload = api("DELETE", f"{base}/relates_to/{other.id}", token)
+    if status == 404:
+        raise ApiError(
+            404,
+            _describe_failure(404, payload, "", fallback="the endpoint answered 404")
+            + f"--the link may remain; check that {holder.slug} and {other.slug} exist.",
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -651,6 +676,7 @@ def run_show(args, token: str) -> int:
     blocked_by = paged(f"{base}/dependencies/blocked_by", token)
     blocking = paged(f"{base}/dependencies/blocking", token)
     sub_issues = paged(f"{base}/sub_issues", token)
+    related = paged(f"{base}/relates_to", token)
     # Read here rather than through `parent_of`, which returns the id and slug
     # a write needs while `--json` needs GitHub's payload. A parentless issue
     # answers 404, which is an answer; no write is gated on it.
@@ -667,6 +693,7 @@ def run_show(args, token: str) -> int:
                     "blocking": blocking,
                     "parent": parent,
                     "sub_issues": sub_issues,
+                    "related": related,
                 },
                 indent=2,
             )
@@ -681,6 +708,7 @@ def run_show(args, token: str) -> int:
         ("Blocking", blocking, True),
         ("Parent", [parent] if parent else [], False),
         ("Sub-issues", sub_issues, True),
+        ("Related", related, True),
     ):
         # Count what is about to be printed. An entry that is not an issue
         # object has no line to print, and counting it names more links than
@@ -747,8 +775,8 @@ def run_change(args, token: str, adding: bool) -> int:
                 print(f"Error: cannot link {subject.slug} to itself.", file=sys.stderr)
                 exit_code = EXIT_FAILED
                 continue
-            # Neither family takes a pull request in either position; GitHub
-            # answers all four with a 422. Refusing here turns that into one
+            # No family takes a pull request in either position; GitHub
+            # answers each with a 422. Refusing here turns that into one
             # line naming the fallback. Only on an add: an issue converted to a
             # pull request after being linked leaves a link to delete, and the
             # advice below would make no sense for a removal.
@@ -838,7 +866,21 @@ def run_change(args, token: str, adding: bool) -> int:
                 if relation.family == "sub-issue":
                     parents[operand.id] = None
         except ApiError as error:
-            print(f"Error: {ref}: {error.message}", file=sys.stderr)
+            message = error.message
+            # `_describe_failure` words a 403 as a missing link first, which is
+            # not the likely cause here: GitHub refused a related link to
+            # another owner's issue this way (aunger/dot-and-tilde#104, 2026-12-13).
+            if (
+                adding
+                and relation.family == "related"
+                and error.status == 403
+                and owner.lower() != subject.owner.lower()
+            ):
+                message += (
+                    f" Note: {owner} is not {subject.owner}, and GitHub has refused related "
+                    "links to another owner's issue with this 403."
+                )
+            print(f"Error: {ref}: {message}", file=sys.stderr)
             exit_code = EXIT_FAILED
 
     return exit_code
@@ -852,7 +894,9 @@ def run_change(args, token: str, adding: bool) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="link_gh_issues.py",
-        description="Set semantic links (dependencies, sub-issues) between GitHub issues.",
+        description=(
+            "Set semantic links (dependencies, sub-issues, related links) between GitHub issues."
+        ),
         epilog=(
             "A REF is 123, #123, owner/repo#123, or a github.com issue URL; a bare number "
             "means the subject's own repository. The 'closes' and 'duplicate of' relations "
