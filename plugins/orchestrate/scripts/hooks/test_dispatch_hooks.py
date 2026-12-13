@@ -312,6 +312,56 @@ class TestOrchestratorGuard(unittest.TestCase):
                 code, _ = orchestrator_guard.decide(main_call("Grep", pattern="x", **grep))
                 self.assertEqual(code, 2, grep)
 
+    def test_a_grep_whose_search_would_reach_the_worktrees_is_refused(self):
+        for tool_input in (
+            {"path": "/repo/.claude"},
+            {"path": "/repo/.claude/"},
+            {"path": "/repo/.claude/skills/.."},
+            {"path": "/repo/.claude", "glob": "*.md"},
+            {"path": "/repo/.Claude", "glob": "*.md"},
+            {"path": "/repo", "glob": "*.md"},
+            {"path": "/REPO", "glob": "**/*.md"},
+            {"path": "/", "glob": "*.md"},
+            {"path": "/elsewhere/.claude", "glob": "*.md"},
+        ):
+            code, message = orchestrator_guard.decide(main_call("Grep", pattern="x", **tool_input))
+            self.assertEqual(code, 2, tool_input)
+            self.assertIn("cannot reach .claude/worktrees/", message)
+        for tool_input in (
+            {"path": "/repo/.claude/skills"},
+            {"path": "/repo/.claude/orchestrate.json"},
+            {"path": "/repo/docs", "glob": "*.md"},
+            {"path": "/repo/AGENTS.md"},
+        ):
+            self.assertEqual(
+                orchestrator_guard.decide(main_call("Grep", pattern="x", **tool_input)),
+                (0, ""),
+                tool_input,
+            )
+
+    def test_a_grep_with_no_path_is_refused_from_the_project_root(self):
+        # The search then starts at the cwd, which is the project root here.
+        project = os.path.realpath(os.getcwd())
+        os.makedirs(os.path.join(project, ".claude", "skills"))
+        os.environ["CLAUDE_PROJECT_DIR"] = project
+        for tool_input in ({"glob": "**/*.md"}, {"path": ".", "glob": "*.md"}, {"path": ".claude"}):
+            code, _ = orchestrator_guard.decide(main_call("Grep", pattern="x", **tool_input))
+            self.assertEqual(code, 2, tool_input)
+        self.assertEqual(
+            orchestrator_guard.decide(main_call("Grep", pattern="x", path=".claude/skills"))[0], 0
+        )
+        os.chdir(os.path.join(project, ".claude", "skills"))
+        self.assertEqual(orchestrator_guard.decide(main_call("Grep", pattern="x"))[0], 2)
+        self.assertEqual(orchestrator_guard.decide(main_call("Grep", pattern="x", path="."))[0], 0)
+
+    def test_a_symlink_to_the_dot_claude_directory_is_refused_as_a_grep_root(self):
+        project = os.path.realpath(os.getcwd())
+        os.makedirs(os.path.join(project, ".claude", "worktrees", "agent-x"))
+        os.symlink(os.path.join(project, ".claude"), os.path.join(project, "link"))
+        os.environ["CLAUDE_PROJECT_DIR"] = project
+        grep = main_call("Grep", pattern="x", path=os.path.join(project, "link"), glob="*.md")
+        self.assertEqual(orchestrator_guard.decide(grep)[0], 2)
+
     def test_symlinks_do_not_get_past_the_worktree_rule(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -735,6 +785,12 @@ class TestOrchestratorGuardCoverage(unittest.TestCase):
     def test_grep(self):
         os.environ["CLAUDE_PROJECT_DIR"] = "/repo"
         self.addCleanup(os.environ.pop, "CLAUDE_PROJECT_DIR", None)
+        # A Grep with no path searches the cwd, so run from an empty directory: the checkout
+        # running the tests may be under `.claude/worktrees/`, where that search is refused.
+        cwd = tempfile.TemporaryDirectory()
+        self.addCleanup(cwd.cleanup)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(cwd.name)
         self.assertEqual(self.decide("Grep", pattern="x", path="/repo/AGENTS.md"), (0, ""))
         self.assertEqual(self.decide("Grep", pattern="x", path="/repo/.claude/skills"), (0, ""))
         self.assertEqual(self.decide("Grep", pattern="x", glob="**/*.md"), (0, ""))

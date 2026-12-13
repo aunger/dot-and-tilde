@@ -22,7 +22,10 @@ non-negotiable rules from that skill:
   source.
 - Grep is refused unless it searches a path Read would allow, or only
   Markdown files (`glob` ending in `.md`), since its matches are file content.
-  Glob, which returns names only, is not covered.
+  Either way it is refused when its search would reach `.claude/worktrees/`:
+  a search of a `.claude` directory itself (the project's or another), of the
+  project root, or of any directory above it, including the cwd when no
+  `path` is given. Glob, which returns names only, is not covered.
 - Bash and Monitor run only the commands the skill tells the Orchestrator to
   run (see BASH_ALLOWED_FORMS): `date`, `sleep`, a few read-only or
   branch-creating `git` subcommands, and this plugin's own label, Monitor,
@@ -131,15 +134,34 @@ def _in_worktree(path):
     return False
 
 
-def _within(path, directory):
-    """Return True when `path` is `directory` or lies under it."""
+def _within(path, directory, ignore_case=False):
+    """Return True when `path` is `directory` or lies under it, once both are resolved."""
     if not directory:
         return False
     try:
-        relative = os.path.relpath(os.path.realpath(path), os.path.realpath(directory))
+        path, directory = os.path.realpath(path), os.path.realpath(directory)
+        if ignore_case:
+            path, directory = path.lower(), directory.lower()
+        relative = os.path.relpath(path, directory)
     except ValueError:
         return False
     return relative == "." or not relative.startswith("..")
+
+
+def _covers_worktree(root, project):
+    """Return True when a recursive search from `root` would reach a `.claude/worktrees/`.
+
+    That is when `root` is in a worktree or is a `.claude` directory itself,
+    tested as `_in_worktree` tests its `worktrees` child, or when the project's
+    `.claude/worktrees` lies under `root`, compared ignoring case as
+    `_in_worktree` does. Whether ripgrep's ignore rules would skip the
+    worktrees is not considered: a project need not list them in .gitignore.
+    """
+    if _in_worktree(os.path.join(root, "worktrees")):
+        return True
+    return bool(project) and _within(
+        os.path.join(project, ".claude", "worktrees"), root, ignore_case=True
+    )
 
 
 def project_dir(payload=None):
@@ -170,13 +192,19 @@ def read_allowed(path, project=None):
 
 
 def grep_allowed(tool_input, project=None):
-    """Return True when the Orchestrator may run this Grep."""
+    """Return True when the Orchestrator may run this Grep.
+
+    Its search root, `path` or else the cwd, must not cover a
+    `.claude/worktrees/` (see `_covers_worktree`), so neither the project's
+    `.claude/` nor any directory above it may be searched, whatever the glob.
+    Within that, the path must be one Read allows, or the glob Markdown only.
+    """
     path = tool_input.get("path")
-    if isinstance(path, str) and path:
-        if _in_worktree(path):
-            return False
-        if read_allowed(path, project):
-            return True
+    has_path = isinstance(path, str) and bool(path)
+    if _covers_worktree(path if has_path else ".", project):
+        return False
+    if has_path and read_allowed(path, project):
+        return True
     glob = tool_input.get("glob")
     return isinstance(glob, str) and glob.lower().endswith((".md", ".markdown"))
 
@@ -252,7 +280,11 @@ def decide(payload):
         return 2, (
             "[orchestrate] refused: Grep returns file content, and the Orchestrator reads only "
             "Markdown, the project's .claude/ and the plugin's own files (outside "
-            ".claude/worktrees/). Give a `path` it may read, or a `glob` ending in .md. "
+            ".claude/worktrees/). Give a `path` it may read, or a `glob` ending in .md, and a "
+            "`path` whose search cannot reach .claude/worktrees/: not .claude/ itself, the "
+            "project root or a directory above it (with no `path`, the search starts at the "
+            "cwd). Search a subdirectory such as .claude/skills/ or docs/, or a single file, "
+            "instead. "
         ) + MODE_NOTE
     if tool in SHELL_TOOLS:
         command = tool_input.get("command")
