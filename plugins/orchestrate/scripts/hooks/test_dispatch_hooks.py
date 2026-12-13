@@ -343,6 +343,33 @@ class TestOrchestratorGuard(unittest.TestCase):
                 tool_input,
             )
 
+    def test_a_markdown_glob_must_match_only_markdown(self):
+        for glob in (
+            "!*.md",
+            "*.kt *.md",
+            "*.kt,*.md",
+            "*.kt\t*.md",
+            "{*.kt,*.md}",
+            "*.md !README.md",
+            "*.md,!x.markdown",
+            "{*.kt,*.md",
+            "*.kt},*.md",
+            "",
+            " , ",
+        ):
+            grep = main_call("Grep", pattern="x", path="/repo/src", glob=glob)
+            self.assertEqual(orchestrator_guard.decide(grep)[0], 2, glob)
+        for glob in (
+            "*.md",
+            "**/*.MD",
+            "*.md *.markdown",
+            "*.md,docs/*.markdown",
+            "**/{docs,notes}/*.md",
+            "{a,b}.md",
+        ):
+            grep = main_call("Grep", pattern="x", path="/repo/src", glob=glob)
+            self.assertEqual(orchestrator_guard.decide(grep), (0, ""), glob)
+
     def test_a_grep_with_no_path_is_refused_from_the_project_root(self):
         # The search then starts at the cwd, which is the project root here.
         project = os.path.realpath(os.getcwd())
