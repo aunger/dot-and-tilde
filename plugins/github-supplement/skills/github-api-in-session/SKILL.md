@@ -1,6 +1,6 @@
 ---
 name: github-api-in-session
-description: How GitHub's REST API behaves inside a Claude Code cloud session, where a proxy replaces GITHUB_TOKEN with its own credential, so GET /user proves nothing and a write lands as the proxy's account; first check that the proxy is present, since the plugin also loads in local sessions, where a 401 is a real token problem; a 403 or 415 can come from the proxy, and a 403 from GitHub can be about an operand that does not exist; related links live under relates_to; blocking links and sub-issues refuse pull requests and take database ids. Use when a GitHub REST call answers 401 (to tell a session's from a real token problem), 403, 415 or 422, when judging which account a write lands as, or before reading or writing issue dependencies, sub-issues or related links.
+description: How GitHub's REST API behaves inside a Claude Code cloud session, where a proxy replaces GITHUB_TOKEN with its own credential, so GET /user proves nothing and a write lands as the proxy's account; first check that the proxy is present, since the plugin also loads in local sessions, where a 401 is a real token problem; a 403 or 415 can come from the proxy, and a 403 from GitHub can be about an operand that does not exist; related links live under relates_to; blocking links and sub-issues refuse pull requests and take database ids; a session cannot transfer an issue. Use when a GitHub REST call answers 401 (to tell a session's from a real token problem), 403, 415 or 422, when judging which account a write lands as, before reading or writing issue dependencies, sub-issues or related links, or before moving an issue to another repository.
 ---
 
 # GitHub's REST API in a Claude Code session
@@ -33,6 +33,10 @@ On this session's repositories' API paths, the proxy replaces whatever credentia
 - A request body without `Content-Type: application/json` is refused with 415.
   `curl -d` sends form encoding unless told otherwise, so add the header.
 
+## API versions
+
+As of 2026-12, calls without an `X-GitHub-Api-Version` header get `2022-11-28`, which has every feature. Don't switch versions to find a missing endpoint.
+
 ## Tell the proxy's refusals from GitHub's
 
 Read the `documentation_url` in the error body; the message text varies from path to path, so do not match on it:
@@ -55,9 +59,17 @@ The blocking-link and sub-issue endpoints answer `403 Resource not accessible by
 
 - `GET /repos/{owner}/{repo}/issues/{n}/relates_to` lists related issues.
 - `POST .../relates_to` with `{"issue_id": <database id>}` adds one; an existing link answers `422 The relationship already exists.`
-- `DELETE .../relates_to/{issue_id}` removes one.
+- `DELETE .../relates_to/{issue_id}` removes one, from either side; removing an absent link answers 200.
 
 A related link reads the same from both sides, and `GET /issues/{n}` does not show it.
+What it accepts, and what its errors mean:
+
+- A pull request is refused in either position: `422 Validation failed: Source issue may only be an issue`.
+- An issue in another repository of the same owner is accepted.
+- An issue of another owner is refused: `403 Resource not accessible by integration`, from GitHub, not the proxy.
+- A 404 means `issue_id` names no issue; the usual cause is an issue number sent in its place.
+
+`link_gh_issues.py --related` writes these links; prefer it to hand-built requests.
 
 ## What blocking links and sub-issues accept
 
@@ -67,7 +79,11 @@ A related link reads the same from both sides, and `GET /issues/{n}` does not sh
   Resolve every operand with `GET /repos/{owner}/{repo}/issues/{n}` (its `id`), and read the relationship back after any write built by hand.
 
 `link_gh_issues.py`, on the Bash tool's `PATH` with this plugin, resolves references to database ids before it writes and refuses to move a sub-issue to a new parent unless `--replace-parent` is given; prefer it to hand-built requests for these two families.
-It does not write related links until aunger/dot-and-tilde#91 lands; until then, build `relates_to` requests by hand.
+
+## Moving an issue to another repository
+
+To move an issue, ask the person to use Transfer in github.com; a session can only close and recreate, which is less clean.
+After any move, rewrite bare `#123` references as `owner/repo#123`.
 
 ## This plugin's helpers in a session
 

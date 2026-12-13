@@ -65,6 +65,7 @@ Its `documentation_url` is on `docs.anthropic.com`.
 
 - **A repository outside the session**: a `/repos/{owner}/{repo}/...` path of a repository the session was not given answers 403 "GitHub access to this repository is not enabled for this session. If this session has an add_repo tool ..., use it to request access to the repository you need, then retry." (#92; re-checked 2026-12-09 on a public repository).
 - **Refused paths**: `/installation/repositories` and `/user/repos` (recorded in #90), `/notifications` ("This GitHub API path is not available: sessions are bound to their configured repositories.") and `/repos/{owner}/{repo}/collaborators` ("Access to this GitHub API path is not permitted through this proxy."), the last two re-checked 2026-12-08.
+  The proxy also refused the account-level `/user/issue-fields` and `/users/aunger/issue-fields` with "This GitHub API path is not available: sessions are bound to their configured repositories. Use repository-scoped endpoints (repos/{owner}/{repo}/...)." (#90, section 2; 2026-12-07).
 
 ## A 403 on a relationship endpoint usually means an operand does not exist
 
@@ -93,6 +94,31 @@ POST /issues/89/relates_to {#90}   -> 422 The relationship already exists.
 
 Checked 2026-12-07 in aunger/dot-and-tilde.
 
+Removing, pull requests and another repository's issue (#90, section 4), each test link removed or restored afterwards:
+
+```text
+DELETE /issues/91/relates_to/{#89}                 -> 200; gone from both sides
+DELETE /issues/91/relates_to/{#89}  (now absent)   -> 200
+POST   /issues/91/relates_to {vcs-automation#75}   -> 201; listed on both sides
+DELETE vcs-automation /issues/75/relates_to/{#91}  -> 200; gone from both sides
+POST   /issues/91/relates_to {PR #67}              -> 422 Validation failed: Source issue may only be an issue
+POST   /issues/67/relates_to {#91}  (PR as subject) -> 422 Validation failed: Source issue may only be an issue
+```
+
+Checked 2026-12-10 under API version `2022-11-28`.
+
+An issue number in place of the database id, and another owner's issue (#104, item 1), each leaving no link behind:
+
+```text
+POST   /issues/91/relates_to {"issue_id": 90}  (a number)       -> 404; nothing linked
+DELETE /issues/91/relates_to/90  (number of a related issue)    -> 404; the link remains
+POST   gallery-button-for-pixel-camera /issues/1465/relates_to
+         {dependabot/dependabot-core#16055}                    -> 403 Resource not accessible by integration
+```
+
+Checked 2026-12-13.
+The 403 came from GitHub, not the proxy.
+
 ## What blocking links and sub-issues accept
 
 Everything in this section is recorded in #90.
@@ -107,11 +133,22 @@ POST /issues/{n}/sub_issues                -> Sub issue may only be an issue    
 `POST /issues/{n}/sub_issues` for an operand that already has a different parent answers `422 ... Sub issue may only have one parent`.
 With `"replace_parent": true` it answers `201`, and the previous parent loses the child without notice.
 
+## Moving an issue to another repository
+
+Rechecked 2026-12-13 (#90, section 7):
+
+- No REST route transfers an issue, in either API version: GitHub's [Issues REST page](https://docs.github.com/en/rest/issues/issues) documents none, and `POST .../issues/{n}/transfer` and `.../transfers` answer 404 under both `2022-11-28` and `2026-03-10`.
+- Transfer is GraphQL's `transferIssue`, which the proxy refuses, and `gh issue transfer`, which is built on GraphQL; the GitHub MCP server has no transfer tool.
+- GitHub's [transfer guide](https://docs.github.com/en/issues/tracking-your-work-with-issues/administering-issues/transferring-an-issue-to-another-repository): only open issues, only between repositories of the same owner, and comments and assignees are kept.
+- Closing and recreating keeps the text but not comments, history, reactions or subscribers, and the old URL does not redirect.
+
+Neither a transfer nor a recreation rewrites short references: `#123` in the moved text then names the new repository's issue.
+
 ## Not verified
 
 - What identity and permissions `GITHUB_TOKEN` has. The pass-through path in #92 answers only accepted or rejected, and settling it otherwise would mean bypassing the proxy, which session instructions forbid.
 - Which account a GitHub MCP tool write lands as today.
 - The cause of a 403 on a `POST` to the blocking-link or sub-issue endpoints, and what the 404 `POST` in the table under "The proxy replaces the credential on API calls" sent.
-- When an issue number sent where a database id belongs addresses no issue, which status the request answers.
-- For `relates_to`: the `DELETE`, pull requests and other repositories' issues as operands, and an issue number sent as `issue_id`.
+- For blocking links and sub-issues: when an issue number sent where a database id belongs addresses no issue, which status the request answers.
+- For `relates_to`: whether a person can make the cross-owner link in the web UI, and whether a number that happens to be another issue's database id links that issue.
 - `PATCH /issues/{n}` on an issue authored by an account other than the one the write lands as.
