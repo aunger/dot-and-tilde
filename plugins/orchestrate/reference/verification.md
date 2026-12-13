@@ -13,7 +13,7 @@ surfaceBeforeMergingRequirements:
   The Planner assembles the before-merging list and files a tracking issue per item; it does not consult the user.
   It reports the id of the verification-plan comment it posted or updated, and its three lists.
   If the Planner reports its before-merging list is empty: this step is complete; apply this transition to
-  BOTH the issue and the PR:
+  the PR:
 
     | Add label |
     |---|

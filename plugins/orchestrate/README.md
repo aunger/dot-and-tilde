@@ -115,8 +115,8 @@ The protocol uses these labels, which the project must have:
 | `orchestrating`           | On the issue and the PR for the whole cycle; removed when the Orchestrator concludes. A merge gate may hold on it. |
 | `changes requested`       | An Author round is owed (after a `Changes requested` review, a failed named check, or a failed verification).      |
 | `changes done`            | The Author returned; removed when the Reviewer returns.                                                            |
-| `verification needed`     | Before-merging items are open.                                                                                     |
-| `verified`                | Every before-merging item is confirmed, or there were none.                                                        |
+| `verification needed`     | On the PR, or the issue if there is no PR: before-merging items are open.                                          |
+| `verified`                | On the PR, or the issue if there is no PR: every before-merging item is confirmed, or there were none.             |
 | `model-author-<model>`    | Run the Author on `<model>`.                                                                                       |
 | `model-reviewer-<model>`  | Run the Reviewer on `<model>`.                                                                                     |
 | `effort-author-<level>`   | Run the Author at effort `<level>`: `low`, `medium`, `high`, `xhigh` or `max`.                                     |
