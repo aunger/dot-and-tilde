@@ -16,12 +16,17 @@ non-negotiable rules from that skill:
   `.claude/` (the project configuration) or this plugin's directory (its
   reference files); a path under `.claude/worktrees/`, where the sub-agents'
   checkouts live, is refused whatever it is, whether it is there as written or
-  once its dot segments and symlinks are resolved, and so is a `.claude` directory
-  outside the project, such as ~/.claude/projects/ with its transcripts. The Orchestrator reads project instructions, not
+  once its dot segments and symlinks are resolved, and in any letter case. So
+  is a `.claude` directory outside the project, such as ~/.claude/projects/
+  with its transcripts. The Orchestrator reads project instructions, not
   source.
 - Grep is refused unless it searches a path Read would allow, or only
-  Markdown files (`glob` ending in `.md`), since its matches are file content.
-  Glob, which returns names only, is not covered.
+  Markdown files (`glob` ending in `.md` or `.markdown`), since its matches
+  are file content. Either way it is refused when its search would reach
+  `.claude/worktrees/`: a search of a `.claude` directory itself (the
+  project's or another), of the project root, or of any directory above it,
+  including the session's cwd when no `path` is given. Glob, which returns
+  names only, is not covered.
 - Bash and Monitor run only the commands the skill tells the Orchestrator to
   run (see BASH_ALLOWED_FORMS): `date`, `sleep`, a few read-only or
   branch-creating `git` subcommands, and this plugin's own label, Monitor,
@@ -102,20 +107,28 @@ MODE_NOTE = (
 
 
 def _in_worktree(path):
-    """Return True when `path`, as written or as resolved, runs through `.claude/worktrees/`.
+    """Return True when `path`, as written or resolved, runs through `.claude/worktrees/`.
 
     Both forms have their dot segments removed, so `.claude/./worktrees` and
     `.claude/x/../worktrees` count. The written form catches a
     `.claude/worktrees` that is itself a symlink to elsewhere; the resolved
     form, which `_within` also uses, catches a symlink into a worktree. A path
     that cannot be resolved counts, so that it is refused.
+
+    The comparison ignores case on every filesystem, so `.Claude/Worktrees`
+    counts: on a case-insensitive one, such as macOS's default APFS, it names
+    the same directory, and `realpath` there does not restore the on-disk case.
+    It uses `str.casefold`, Unicode default case folding as APFS applies it,
+    not `str.lower`, which leaves U+017F LONG S as it is although `worktreeſ`
+    folds to `worktrees`. A genuinely distinct `.claude/Worktrees` on a
+    case-sensitive filesystem is refused too; that cost is accepted.
     """
     try:
         forms = (os.path.normpath(path), os.path.realpath(path))
     except ValueError:
         return True
     for form in forms:
-        parts = form.replace("\\", "/").split("/")
+        parts = form.replace("\\", "/").casefold().split("/")
         if any(
             parts[index] == ".claude" and parts[index + 1] == "worktrees"
             for index in range(len(parts) - 1)
@@ -124,15 +137,39 @@ def _in_worktree(path):
     return False
 
 
-def _within(path, directory):
-    """Return True when `path` is `directory` or lies under it."""
+def _within(path, directory, ignore_case=False):
+    """Return True when `path` is `directory` or lies under it, once both are resolved.
+
+    With `ignore_case`, both are case-folded first, as `_in_worktree` folds.
+    """
     if not directory:
         return False
     try:
-        relative = os.path.relpath(os.path.realpath(path), os.path.realpath(directory))
+        path, directory = os.path.realpath(path), os.path.realpath(directory)
+        if ignore_case:
+            path, directory = path.casefold(), directory.casefold()
+        relative = os.path.relpath(path, directory)
     except ValueError:
         return False
     return relative == "." or not relative.startswith("..")
+
+
+def _covers_worktree(root, project):
+    """Return True when a recursive search from `root` would reach the project's worktrees.
+
+    That is when the project's `.claude/worktrees` lies under `root`, compared
+    ignoring case as `_in_worktree` does. `root` is refused as well when it is
+    in a worktree or is a `.claude` directory itself, the project's or another,
+    tested as `_in_worktree` tests its `worktrees` child. A `.claude/worktrees`
+    deeper under `root` that is not the project's is not looked for. Whether
+    ripgrep's ignore rules would skip the worktrees is not considered: a
+    project need not list them in .gitignore.
+    """
+    if _in_worktree(os.path.join(root, "worktrees")):
+        return True
+    return bool(project) and _within(
+        os.path.join(project, ".claude", "worktrees"), root, ignore_case=True
+    )
 
 
 def project_dir(payload=None):
@@ -162,14 +199,22 @@ def read_allowed(path, project=None):
     return bool(project) and _within(path, os.path.join(project, ".claude"))
 
 
-def grep_allowed(tool_input, project=None):
-    """Return True when the Orchestrator may run this Grep."""
+def grep_allowed(tool_input, project=None, cwd=None):
+    """Return True when the Orchestrator may run this Grep.
+
+    Its search root, `path` or else the session's `cwd` (the payload's, which
+    is where the Grep tool searches; the hook process's when absent), must not
+    cover the project's `.claude/worktrees/` (see `_covers_worktree`), so
+    neither the project's `.claude/` nor any directory above it may be
+    searched, whatever the glob. Within that, the path must be one Read
+    allows, or the glob Markdown only.
+    """
     path = tool_input.get("path")
-    if isinstance(path, str) and path:
-        if _in_worktree(path):
-            return False
-        if read_allowed(path, project):
-            return True
+    has_path = isinstance(path, str) and bool(path)
+    if _covers_worktree(path if has_path else (cwd or "."), project):
+        return False
+    if has_path and read_allowed(path, project):
+        return True
     glob = tool_input.get("glob")
     return isinstance(glob, str) and glob.lower().endswith((".md", ".markdown"))
 
@@ -240,12 +285,16 @@ def decide(payload):
             ".claude/worktrees/, where the sub-agents' checkouts are. " % path
         ) + MODE_NOTE
     if tool == "Grep":
-        if grep_allowed(tool_input, project_dir(payload)):
+        if grep_allowed(tool_input, project_dir(payload), payload.get("cwd")):
             return 0, ""
         return 2, (
             "[orchestrate] refused: Grep returns file content, and the Orchestrator reads only "
             "Markdown, the project's .claude/ and the plugin's own files (outside "
-            ".claude/worktrees/). Give a `path` it may read, or a `glob` ending in .md. "
+            ".claude/worktrees/). Give a `path` it may read, or a `glob` ending in .md or "
+            ".markdown, and a `path` whose search cannot reach .claude/worktrees/: not .claude/ "
+            "itself, the project root or a directory above it (with no `path`, the search starts "
+            "at the cwd). Search a subdirectory such as .claude/skills/ or docs/, or a single "
+            "file, instead. "
         ) + MODE_NOTE
     if tool in SHELL_TOOLS:
         command = tool_input.get("command")
