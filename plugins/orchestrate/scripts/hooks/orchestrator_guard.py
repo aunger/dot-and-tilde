@@ -21,12 +21,12 @@ non-negotiable rules from that skill:
   with its transcripts. The Orchestrator reads project instructions, not
   source.
 - Grep is refused unless it searches a path Read would allow, or only
-  Markdown files (`glob` ending in `.md` or `.markdown`), since its matches
-  are file content. Either way it is refused when its search would reach
-  `.claude/worktrees/`: a search of a `.claude` directory itself (the
-  project's or another), of the project root, or of any directory above it,
-  including the session's cwd when no `path` is given. Glob, which returns
-  names only, is not covered.
+  Markdown files (a `glob` whose every pattern ends in `.md` or `.markdown`,
+  with no negation), since its matches are file content. Either way it is
+  refused when its search would reach `.claude/worktrees/`: a search of a
+  `.claude` directory itself (the project's or another), of the project
+  root, or of any directory above it, including the session's cwd when no
+  `path` is given. Glob, which returns names only, is not covered.
 - Bash and Monitor run only the commands the skill tells the Orchestrator to
   run (see BASH_ALLOWED_FORMS): `date`, `sleep`, a few read-only or
   branch-creating `git` subcommands, and this plugin's own label, Monitor,
@@ -215,8 +215,43 @@ def grep_allowed(tool_input, project=None, cwd=None):
         return False
     if has_path and read_allowed(path, project):
         return True
-    glob = tool_input.get("glob")
-    return isinstance(glob, str) and glob.lower().endswith((".md", ".markdown"))
+    return markdown_glob(tool_input.get("glob"))
+
+
+def markdown_glob(glob):
+    """Return True when every pattern in a Grep `glob` is a positive Markdown glob.
+
+    The Grep tool splits `glob` into patterns on whitespace, and on commas
+    outside braces, and passes each to ripgrep. Each must end in `.md` or
+    `.markdown` and must not be a negation (`!`), since ripgrep reads a glob
+    made only of negations as everything except them. Unbalanced braces are
+    refused, since where the tool would split them is unclear.
+    """
+    if not isinstance(glob, str):
+        return False
+    patterns, current, depth = [], "", 0
+    for char in glob:
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth < 0:
+                return False
+        if char.isspace() or (char == "," and depth == 0):
+            patterns.append(current)
+            current = ""
+        else:
+            current += char
+    patterns.append(current)
+    patterns = [pattern for pattern in patterns if pattern]
+    return (
+        depth == 0
+        and bool(patterns)
+        and all(
+            not pattern.startswith("!") and pattern.lower().endswith((".md", ".markdown"))
+            for pattern in patterns
+        )
+    )
 
 
 def _plugin_script(word, cwd):
@@ -290,8 +325,8 @@ def decide(payload):
         return 2, (
             "[orchestrate] refused: Grep returns file content, and the Orchestrator reads only "
             "Markdown, the project's .claude/ and the plugin's own files (outside "
-            ".claude/worktrees/). Give a `path` it may read, or a `glob` ending in .md or "
-            ".markdown, and a `path` whose search cannot reach .claude/worktrees/: not .claude/ "
+            ".claude/worktrees/). Give a `path` it may read, or a `glob` whose every pattern ends in .md "
+            "or .markdown (no `!` negation), and a `path` whose search cannot reach .claude/worktrees/: not .claude/ "
             "itself, the project root or a directory above it (with no `path`, the search starts "
             "at the cwd). Search a subdirectory such as .claude/skills/ or docs/, or a single "
             "file, instead. "
