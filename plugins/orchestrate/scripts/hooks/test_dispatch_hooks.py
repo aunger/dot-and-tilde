@@ -355,8 +355,18 @@ class TestOrchestratorGuard(unittest.TestCase):
             orchestrator_guard.decide(main_call("Grep", pattern="x", path=".claude/skills"))[0], 0
         )
         os.chdir(os.path.join(project, ".claude", "skills"))
-        self.assertEqual(orchestrator_guard.decide(main_call("Grep", pattern="x"))[0], 2)
+        grep = main_call("Grep", pattern="x", glob="*.md")
+        self.assertEqual(orchestrator_guard.decide(grep)[0], 0)
         self.assertEqual(orchestrator_guard.decide(main_call("Grep", pattern="x", path="."))[0], 0)
+
+    def test_a_grep_with_no_path_searches_the_payloads_cwd(self):
+        # The Grep tool searches the session's cwd, which the payload reports; the hook
+        # process's own cwd (an empty directory here) does not decide.
+        payload = main_call("Grep", pattern="x", glob="*.md")
+        payload["cwd"] = "/repo"
+        self.assertEqual(orchestrator_guard.decide(payload)[0], 2)
+        payload["cwd"] = "/repo/docs"
+        self.assertEqual(orchestrator_guard.decide(payload), (0, ""))
 
     def test_a_symlink_to_the_dot_claude_directory_is_refused_as_a_grep_root(self):
         project = os.path.realpath(os.getcwd())

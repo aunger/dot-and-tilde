@@ -24,8 +24,8 @@ non-negotiable rules from that skill:
   Markdown files (`glob` ending in `.md`), since its matches are file content.
   Either way it is refused when its search would reach `.claude/worktrees/`:
   a search of a `.claude` directory itself (the project's or another), of the
-  project root, or of any directory above it, including the cwd when no
-  `path` is given. Glob, which returns names only, is not covered.
+  project root, or of any directory above it, including the session's cwd
+  when no `path` is given. Glob, which returns names only, is not covered.
 - Bash and Monitor run only the commands the skill tells the Orchestrator to
   run (see BASH_ALLOWED_FORMS): `date`, `sleep`, a few read-only or
   branch-creating `git` subcommands, and this plugin's own label, Monitor,
@@ -196,17 +196,19 @@ def read_allowed(path, project=None):
     return bool(project) and _within(path, os.path.join(project, ".claude"))
 
 
-def grep_allowed(tool_input, project=None):
+def grep_allowed(tool_input, project=None, cwd=None):
     """Return True when the Orchestrator may run this Grep.
 
-    Its search root, `path` or else the cwd, must not cover a
-    `.claude/worktrees/` (see `_covers_worktree`), so neither the project's
-    `.claude/` nor any directory above it may be searched, whatever the glob.
-    Within that, the path must be one Read allows, or the glob Markdown only.
+    Its search root, `path` or else the session's `cwd` (the payload's, which
+    is where the Grep tool searches; the hook process's when absent), must not
+    cover the project's `.claude/worktrees/` (see `_covers_worktree`), so
+    neither the project's `.claude/` nor any directory above it may be
+    searched, whatever the glob. Within that, the path must be one Read
+    allows, or the glob Markdown only.
     """
     path = tool_input.get("path")
     has_path = isinstance(path, str) and bool(path)
-    if _covers_worktree(path if has_path else ".", project):
+    if _covers_worktree(path if has_path else (cwd or "."), project):
         return False
     if has_path and read_allowed(path, project):
         return True
@@ -280,7 +282,7 @@ def decide(payload):
             ".claude/worktrees/, where the sub-agents' checkouts are. " % path
         ) + MODE_NOTE
     if tool == "Grep":
-        if grep_allowed(tool_input, project_dir(payload)):
+        if grep_allowed(tool_input, project_dir(payload), payload.get("cwd")):
             return 0, ""
         return 2, (
             "[orchestrate] refused: Grep returns file content, and the Orchestrator reads only "
