@@ -1,6 +1,6 @@
 ---
 name: github-api-in-session
-description: How GitHub's REST API behaves inside a Claude Code cloud session, where a proxy replaces GITHUB_TOKEN with its own credential, so GET /user proves nothing and a write lands as the proxy's account; first check that the proxy is present, since the plugin also loads in local sessions, where a 401 is a real token problem; a 403 or 415 can come from the proxy, and a 403 from GitHub can be about an operand that does not exist; related links live under relates_to; blocking links and sub-issues refuse pull requests and take database ids; a session cannot transfer an issue. Use when a GitHub REST call answers 401 (to tell a session's from a real token problem), 403, 415 or 422, when judging which account a write lands as, before reading or writing issue dependencies, sub-issues or related links, or before moving an issue to another repository.
+description: Rules for GitHub's REST API inside a Claude Code cloud session. Use when a GitHub REST call answers 401, 403, 415 or 422, when judging which account a write lands as, before reading or writing issue dependencies, sub-issues or related links, or before moving an issue to another repository.
 ---
 
 # GitHub's REST API in a Claude Code session
