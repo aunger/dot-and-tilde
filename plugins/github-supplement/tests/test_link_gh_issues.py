@@ -990,27 +990,53 @@ class TestRelated(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(self.writes(fake), [("POST", self.RELATES_TO, {"issue_id": 700})])
 
-    def refused_with_403(self, ref, issues):
-        error = lgi.ApiError(
-            403,
-            lgi._describe_failure(403, {"message": "Resource not accessible by integration"}, ""),
-        )
-        fake = FakeApi(issues, errors={("POST", self.RELATES_TO): error})
+    def refused_with_403(self, ref, path=None, payload=None):
+        """Run `add --related ref` with a 403 carrying `payload` on `path`.
+
+        `path` defaults to the `relates_to` POST; `octo/other#7` is the issue
+        of another owner.
+        """
+        issues = two_issues()
+        issues[("octo", "other", 7)] = issue_payload(7, id_=700)
+        payload = payload or {"message": "Resource not accessible by integration"}
+        error = lgi.ApiError(403, lgi._describe_failure(403, payload, ""), payload)
+        method_path = path or ("POST", self.RELATES_TO)
+        fake = FakeApi(issues, errors={method_path: error})
         return run(["add", OWNER, REPO, "42", "--related", ref], fake)
 
     def test_a_403_for_another_owner_names_the_owner(self):
         """`_describe_failure` leads with a missing link, which another owner's
         issue is not; GitHub refused that link with this 403."""
-        issues = two_issues()
-        issues[("octo", "other", 7)] = issue_payload(7, id_=700)
-        code, _, err = self.refused_with_403("octo/other#7", issues)
+        code, _, err = self.refused_with_403("octo/other#7")
         self.assertEqual(code, 1)
         self.assertIn(f"octo is not {OWNER}", err)
 
     def test_a_403_within_the_owner_carries_no_owner_note(self):
-        code, _, err = self.refused_with_403("17", two_issues())
+        code, _, err = self.refused_with_403("17")
         self.assertEqual(code, 1)
         self.assertIn("does not exist", err)
+        self.assertNotIn("another owner", err)
+
+    def test_a_403_on_looking_up_the_other_issue_carries_no_owner_note(self):
+        """No link was attempted, so the note about GitHub refusing one is wrong."""
+        code, _, err = self.refused_with_403(
+            "octo/other#7", path=("GET", "/repos/octo/other/issues/7")
+        )
+        self.assertEqual(code, 1)
+        self.assertNotIn("another owner", err)
+
+    def test_a_proxy_403_for_another_owner_carries_no_owner_note(self):
+        """The note says GitHub refused the link; a proxy refusal is not GitHub's."""
+        with patch.dict(os.environ, IN_SESSION):
+            code, _, err = self.refused_with_403(
+                "octo/other#7",
+                payload={
+                    "message": "This GitHub API path is not available",
+                    "documentation_url": "https://docs.anthropic.com/en/docs/claude-code",
+                },
+            )
+        self.assertEqual(code, 1)
+        self.assertIn("session's proxy refused", err)
         self.assertNotIn("another owner", err)
 
     def test_dry_run_writes_nothing(self):
@@ -1539,6 +1565,13 @@ class TestRelations(unittest.TestCase):
         self.assertTrue(lgi.members_path("dependency", holder).endswith("/dependencies/blocked_by"))
         self.assertTrue(lgi.members_path("sub-issue", holder).endswith("/sub_issues"))
         self.assertTrue(lgi.members_path("related", holder).endswith("/relates_to"))
+
+    def test_an_unknown_family_fails_rather_than_reaching_another_endpoint(self):
+        holder = lgi.Issue(OWNER, REPO, 42, 4200, "t", False)
+        with self.assertRaises(KeyError):
+            lgi.members_path("relatd", holder)
+        with patch.object(lgi, "api", FakeApi(two_issues())), self.assertRaises(ValueError):
+            lgi.remove_link("relatd", holder, holder, "t")
 
     def test_script_is_executable(self):
         path = os.path.join(BIN, "link_gh_issues.py")

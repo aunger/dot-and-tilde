@@ -4,8 +4,8 @@ r"""link_gh_issues.py: set semantic links between GitHub issues via the REST API
 GitHub models "blocked by" and "blocking" natively, but no tool an agent has can
 write them: the GitHub MCP server has `sub_issue_write` for hierarchy and nothing
 for `/dependencies/blocked_by` or `/relates_to`. This script writes the native
-link, so it shows in the issue sidebar and answers the `-is:blocked` search
-filters.
+link, so it shows in the issue sidebar; a blocking link also answers the
+`-is:blocked` search filters.
 
 Follows `update_gh_labels.sh` (issue #710) and
 `delete_gh_comment.sh` (issue #658): a plain REST call for
@@ -289,10 +289,13 @@ def parse_ref(ref: str, default_owner: str, default_repo: str) -> tuple[str, str
 class ApiError(Exception):
     """A GitHub response that the caller has to report rather than absorb."""
 
-    def __init__(self, status: int, message: str):
+    def __init__(self, status: int, message: str, payload: object = None):
         super().__init__(message)
         self.status = status
         self.message = message
+        # The parsed error body, when there was one, so a caller can tell the
+        # session proxy's refusal from GitHub's.
+        self.payload = payload
 
 
 def _header(headers: object, name: str) -> str | None:
@@ -436,7 +439,9 @@ def api(method: str, path: str, token: str, body: dict | None = None) -> tuple[i
                     continue
             if error.code == 404:
                 return 404, payload
-            raise ApiError(error.code, _describe_failure(error.code, payload, raw)) from error
+            raise ApiError(
+                error.code, _describe_failure(error.code, payload, raw), payload
+            ) from error
         except urllib.error.URLError as error:
             if attempt < attempts - 1:
                 time.sleep(RETRY_DELAY_SECONDS)
@@ -553,8 +558,13 @@ class RelationAction(argparse.Action):
 def members_path(family: str, holder: Issue) -> str:
     """The endpoint listing what is already linked to `holder` in `family`."""
     base = f"/repos/{holder.owner}/{holder.repo}/issues/{holder.number}"
-    tail = {"dependency": "dependencies/blocked_by", "sub-issue": "sub_issues"}
-    return f"{base}/{tail.get(family, 'relates_to')}"
+    # No default: a family missing here should fail, not reach another endpoint.
+    tail = {
+        "dependency": "dependencies/blocked_by",
+        "sub-issue": "sub_issues",
+        "related": "relates_to",
+    }[family]
+    return f"{base}/{tail}"
 
 
 def parent_of(issue: Issue, token: str) -> tuple[int, str] | None:
@@ -613,7 +623,26 @@ def add_link(
     body: dict[str, object] = {key: other.id}
     if replace_parent and family == "sub-issue":
         body["replace_parent"] = True
-    status, payload = api("POST", members_path(family, holder), token, body)
+    try:
+        status, payload = api("POST", members_path(family, holder), token, body)
+    except ApiError as error:
+        # `_describe_failure` words this 403 as a missing link first, which is
+        # not the likely cause for another owner's issue: GitHub, not the
+        # session proxy, refused such a related link with it
+        # (aunger/dot-and-tilde#104, 2026-12-13).
+        if (
+            family == "related"
+            and error.status == 403
+            and other.owner.lower() != holder.owner.lower()
+            and not refused_by_session_proxy(error.payload)
+        ):
+            raise ApiError(
+                error.status,
+                f"{error.message} Note: {other.owner} is not {holder.owner}, and GitHub has "
+                "refused related links to another owner's issue with this 403.",
+                error.payload,
+            ) from error
+        raise
     if status == 404:
         raise ApiError(
             404,
@@ -642,6 +671,8 @@ def remove_link(family: str, holder: Issue, other: Issue, token: str) -> None:
     if family == "dependency":
         api("DELETE", f"{base}/dependencies/blocked_by/{other.id}", token)
         return
+    if family != "related":
+        raise ValueError(f"unknown link family {family!r}")
     status, payload = api("DELETE", f"{base}/relates_to/{other.id}", token)
     if status == 404:
         raise ApiError(
@@ -866,21 +897,7 @@ def run_change(args, token: str, adding: bool) -> int:
                 if relation.family == "sub-issue":
                     parents[operand.id] = None
         except ApiError as error:
-            message = error.message
-            # `_describe_failure` words a 403 as a missing link first, which is
-            # not the likely cause here: GitHub refused a related link to
-            # another owner's issue this way (aunger/dot-and-tilde#104, 2026-12-13).
-            if (
-                adding
-                and relation.family == "related"
-                and error.status == 403
-                and owner.lower() != subject.owner.lower()
-            ):
-                message += (
-                    f" Note: {owner} is not {subject.owner}, and GitHub has refused related "
-                    "links to another owner's issue with this 403."
-                )
-            print(f"Error: {ref}: {message}", file=sys.stderr)
+            print(f"Error: {ref}: {error.message}", file=sys.stderr)
             exit_code = EXIT_FAILED
 
     return exit_code
