@@ -21,11 +21,12 @@ non-negotiable rules from that skill:
   with its transcripts. The Orchestrator reads project instructions, not
   source.
 - Grep is refused unless it searches a path Read would allow, or only
-  Markdown files (`glob` ending in `.md`), since its matches are file content.
-  Either way it is refused when its search would reach `.claude/worktrees/`:
-  a search of a `.claude` directory itself (the project's or another), of the
-  project root, or of any directory above it, including the session's cwd
-  when no `path` is given. Glob, which returns names only, is not covered.
+  Markdown files (`glob` ending in `.md` or `.markdown`), since its matches
+  are file content. Either way it is refused when its search would reach
+  `.claude/worktrees/`: a search of a `.claude` directory itself (the
+  project's or another), of the project root, or of any directory above it,
+  including the session's cwd when no `path` is given. Glob, which returns
+  names only, is not covered.
 - Bash and Monitor run only the commands the skill tells the Orchestrator to
   run (see BASH_ALLOWED_FORMS): `date`, `sleep`, a few read-only or
   branch-creating `git` subcommands, and this plugin's own label, Monitor,
@@ -154,13 +155,15 @@ def _within(path, directory, ignore_case=False):
 
 
 def _covers_worktree(root, project):
-    """Return True when a recursive search from `root` would reach a `.claude/worktrees/`.
+    """Return True when a recursive search from `root` would reach the project's worktrees.
 
-    That is when `root` is in a worktree or is a `.claude` directory itself,
-    tested as `_in_worktree` tests its `worktrees` child, or when the project's
-    `.claude/worktrees` lies under `root`, compared ignoring case as
-    `_in_worktree` does. Whether ripgrep's ignore rules would skip the
-    worktrees is not considered: a project need not list them in .gitignore.
+    That is when the project's `.claude/worktrees` lies under `root`, compared
+    ignoring case as `_in_worktree` does. `root` is refused as well when it is
+    in a worktree or is a `.claude` directory itself, the project's or another,
+    tested as `_in_worktree` tests its `worktrees` child. A `.claude/worktrees`
+    deeper under `root` that is not the project's is not looked for. Whether
+    ripgrep's ignore rules would skip the worktrees is not considered: a
+    project need not list them in .gitignore.
     """
     if _in_worktree(os.path.join(root, "worktrees")):
         return True
@@ -287,11 +290,11 @@ def decide(payload):
         return 2, (
             "[orchestrate] refused: Grep returns file content, and the Orchestrator reads only "
             "Markdown, the project's .claude/ and the plugin's own files (outside "
-            ".claude/worktrees/). Give a `path` it may read, or a `glob` ending in .md, and a "
-            "`path` whose search cannot reach .claude/worktrees/: not .claude/ itself, the "
-            "project root or a directory above it (with no `path`, the search starts at the "
-            "cwd). Search a subdirectory such as .claude/skills/ or docs/, or a single file, "
-            "instead. "
+            ".claude/worktrees/). Give a `path` it may read, or a `glob` ending in .md or "
+            ".markdown, and a `path` whose search cannot reach .claude/worktrees/: not .claude/ "
+            "itself, the project root or a directory above it (with no `path`, the search starts "
+            "at the cwd). Search a subdirectory such as .claude/skills/ or docs/, or a single "
+            "file, instead. "
         ) + MODE_NOTE
     if tool in SHELL_TOOLS:
         command = tool_input.get("command")
