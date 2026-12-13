@@ -2,7 +2,7 @@
 """Unit tests for link_gh_issues.py.
 
 No test here touches the network: `api` is replaced by a fake that records each
-call and answers from an in-memory model of the two link families. Under test
+call and answers from an in-memory model of the three link families. Under test
 are reference parsing, id resolution, the inversion of `--blocks` and
 `--child-of` onto the other issue's endpoint, idempotence, the guards, and the
 reporting.
@@ -104,6 +104,10 @@ class FakeApi:
         if inverse is not None:
             return inverse
 
+        related = self._related(method, path, body)
+        if related is not None:
+            return related
+
         family, holder, tail = self._route(method, path)
         if family is None:
             raise AssertionError(f"unexpected call: {method} {path}")
@@ -179,6 +183,60 @@ class FakeApi:
                 return 404, {"message": "No parent issue found"}
             return 200, parents[0]
         return None
+
+    def _related(self, method, path, body):
+        """Answer `.../relates_to`, which reads and writes the same from both sides.
+
+        A link is stored once, under the issue it was written to, and every
+        read and delete looks on both sides, as GitHub does: a link written to
+        #91 lists on #90 and can be removed from #90.
+        """
+        parts = path.split("?")[0].strip("/").split("/")
+        if len(parts) < 6 or parts[3] != "issues" or parts[5] != "relates_to":
+            return None
+        holder = (parts[1], parts[2], int(parts[4]))
+        subject = self.issues.get(holder)
+        if subject is None:
+            return 404, {"message": "Not Found"}
+
+        def related_ids():
+            """Every id linked to the subject, from whichever side it was written."""
+            found = set()
+            for (family, *key), ids in self.links.items():
+                if family != "related":
+                    continue
+                holder_id = self.issues.get(tuple(key), {}).get("id")
+                if holder_id == subject["id"]:
+                    found |= ids
+                elif subject["id"] in ids:
+                    found.add(holder_id)
+            return found
+
+        if method == "GET":
+            ids = related_ids()
+            return 200, [p for p in self.issues.values() if p["id"] in ids]
+        if method == "POST":
+            if body["issue_id"] in related_ids():
+                raise lgi.ApiError(
+                    422, "HTTP 422: Validation Failed (The relationship already exists.)"
+                )
+            self.links.setdefault(("related",) + holder, set()).add(body["issue_id"])
+            return 201, {}
+        if method == "DELETE":
+            other_id = int(parts[6])
+            if self._issue_by_id(other_id) is None:
+                return 404, {"message": "Not Found"}
+            for (family, *key), ids in self.links.items():
+                if family != "related":
+                    continue
+                holder_id = self.issues.get(tuple(key), {}).get("id")
+                if holder_id == subject["id"]:
+                    ids.discard(other_id)
+                elif holder_id == other_id:
+                    ids.discard(subject["id"])
+            # GitHub answers 200 whether or not the link was there.
+            return 200, None
+        raise AssertionError(f"unexpected method {method}")
 
     def _route(self, method, path):
         """Map a link endpoint onto (family, holder key, trailing id)."""
@@ -471,16 +529,17 @@ class TestGuards(unittest.TestCase):
         self.assertIn("itself", err)
         self.assertFalse([c for c in fake.calls if c[0] == "POST"])
 
-    def test_a_pull_request_is_refused_in_every_position_of_both_families(self):
-        """GitHub takes issues only, on both sides of both link types.
+    def test_a_pull_request_is_refused_in_every_position_of_every_family(self):
+        """GitHub takes issues only, on both sides of every link type.
 
-        All four positions answer 422, so the guard cannot be per-family.
+        Every position answers 422, so the guard cannot be per-family.
         """
         cases = [
             ("--blocked-by", "17"),
             ("--blocks", "17"),
             ("--parent-of", "17"),
             ("--child-of", "17"),
+            ("--related", "17"),
         ]
         for flag, ref in cases:
             with self.subTest(flag=flag):
@@ -707,6 +766,7 @@ class TestShow(unittest.TestCase):
         self.assertIn(f"{OWNER}/{REPO}#42: Subject", out)
         self.assertIn("Blocking: none", out)
         self.assertIn("Sub-issues: none", out)
+        self.assertIn("Related: none", out)
 
     def test_show_reports_a_parentless_issue_as_none(self):
         """GitHub answers `GET .../parent` with 404 when there is no parent."""
@@ -722,6 +782,7 @@ class TestShow(unittest.TestCase):
         self.assertEqual([i["number"] for i in payload["blocked_by"]], [17])
         self.assertIsNone(payload["parent"])
         self.assertEqual(payload["sub_issues"], [])
+        self.assertEqual(payload["related"], [])
 
     def test_show_reports_the_blocking_direction_from_the_stored_inverse(self):
         """#42 blocking #17 is stored as #17 blocked_by #42; show reads it back."""
@@ -745,6 +806,13 @@ class TestShow(unittest.TestCase):
         code, out, err = run(["show", OWNER, REPO, "42"], fake)
         self.assertEqual(code, 0, err)
         self.assertIn("Sub-issues (1):", out)
+
+    def test_show_lists_a_related_link_written_from_the_other_side(self):
+        fake = FakeApi(two_issues(), links={("related", OWNER, REPO, 17): {4200}})
+        code, out, err = run(["show", OWNER, REPO, "42"], fake)
+        self.assertEqual(code, 0, err)
+        self.assertIn("Related (1):", out)
+        self.assertIn("Prerequisite", out)
 
     def test_show_makes_no_write_call(self):
         fake = self._fake_with_a_dependency()
@@ -846,6 +914,137 @@ class TestWritesAreNotAssumed(unittest.TestCase):
         duplicate, turning a link that was created into a reported failure."""
         self.assertNotIn("POST", lgi.IDEMPOTENT_METHODS)
         self.assertEqual(sorted(lgi.IDEMPOTENT_METHODS), ["DELETE", "GET"])
+
+
+class TestRelated(unittest.TestCase):
+    """`--related`, through `.../relates_to`, which has no direction."""
+
+    RELATES_TO = f"/repos/{OWNER}/{REPO}/issues/42/relates_to"
+
+    def writes(self, fake):
+        return [c for c in fake.calls if c[0] in ("POST", "DELETE")]
+
+    def test_add_writes_the_other_id_to_the_subject(self):
+        fake = FakeApi(two_issues())
+        code, out, err = run(["add", OWNER, REPO, "42", "--related", "17"], fake)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.writes(fake), [("POST", self.RELATES_TO, {"issue_id": 1700})])
+        self.assertIn(f"Linked: {OWNER}/{REPO}#42 is related to {OWNER}/{REPO}#17.", out)
+
+    def test_a_link_written_from_the_other_side_is_already_linked(self):
+        """GitHub answers 422 for a second write of the same link, from either
+        side, so the pre-read has to see a link the other issue holds."""
+        fake = FakeApi(two_issues(), links={("related", OWNER, REPO, 17): {4200}})
+        code, out, err = run(["add", OWNER, REPO, "42", "--related", "17"], fake)
+        self.assertEqual(code, 0, err)
+        self.assertIn("Already linked:", out)
+        self.assertEqual(self.writes(fake), [])
+
+    def test_remove_deletes_from_the_subject_whichever_side_wrote_it(self):
+        fake = FakeApi(two_issues(), links={("related", OWNER, REPO, 17): {4200}})
+        code, out, err = run(["remove", OWNER, REPO, "42", "--related", "17"], fake)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.writes(fake), [("DELETE", f"{self.RELATES_TO}/1700", None)])
+        self.assertIn("Unlinked:", out)
+        self.assertEqual(fake.links[("related", OWNER, REPO, 17)], set())
+
+    def test_removing_an_absent_link_is_success_without_a_call(self):
+        fake = FakeApi(two_issues())
+        code, out, err = run(["remove", OWNER, REPO, "42", "--related", "17"], fake)
+        self.assertEqual(code, 0, err)
+        self.assertIn("Already unlinked:", out)
+        self.assertEqual(self.writes(fake), [])
+
+    def test_add_then_remove_returns_to_the_starting_state(self):
+        fake = FakeApi(two_issues())
+        run(["add", OWNER, REPO, "42", "--related", "17"], fake)
+        code, _, err = run(["remove", OWNER, REPO, "17", "--related", "42"], fake)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(fake.links[("related", OWNER, REPO, 42)], set())
+
+    def test_a_delete_that_404s_is_a_failure(self):
+        """Unlike the other families' DELETE, this one answers 200 for an absent
+        link, so a 404 means the id named no issue and the link may remain."""
+        fake = FakeApi(
+            two_issues(),
+            links={("related", OWNER, REPO, 42): {1700}},
+            not_found=[("DELETE", f"{self.RELATES_TO}/1700")],
+        )
+        code, out, err = run(["remove", OWNER, REPO, "42", "--related", "17"], fake)
+        self.assertEqual(code, 1)
+        self.assertNotIn("Unlinked:", out)
+        self.assertIn("the link may remain", err)
+
+    def test_a_post_that_404s_is_a_failure(self):
+        fake = FakeApi(two_issues(), not_found=[("POST", self.RELATES_TO)])
+        code, out, err = run(["add", OWNER, REPO, "42", "--related", "17"], fake)
+        self.assertEqual(code, 1)
+        self.assertNotIn("Linked:", out)
+        self.assertIn("nothing was written", err)
+
+    def test_another_repository_of_the_same_owner_is_written_to_the_subject(self):
+        issues = two_issues()
+        issues[(OWNER, "other", 7)] = issue_payload(7, id_=700)
+        fake = FakeApi(issues)
+        code, _, err = run(["add", OWNER, REPO, "42", "--related", f"{OWNER}/other#7"], fake)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.writes(fake), [("POST", self.RELATES_TO, {"issue_id": 700})])
+
+    def refused_with_403(self, ref, path=None, payload=None):
+        """Run `add --related ref` with a 403 carrying `payload` on `path`.
+
+        `path` defaults to the `relates_to` POST; `octo/other#7` is the issue
+        of another owner.
+        """
+        issues = two_issues()
+        issues[("octo", "other", 7)] = issue_payload(7, id_=700)
+        payload = payload or {"message": "Resource not accessible by integration"}
+        error = lgi.ApiError(403, lgi._describe_failure(403, payload, ""), payload)
+        method_path = path or ("POST", self.RELATES_TO)
+        fake = FakeApi(issues, errors={method_path: error})
+        return run(["add", OWNER, REPO, "42", "--related", ref], fake)
+
+    def test_a_403_for_another_owner_names_the_owner(self):
+        """`_describe_failure` leads with a missing link, which another owner's
+        issue is not; GitHub refused that link with this 403."""
+        code, _, err = self.refused_with_403("octo/other#7")
+        self.assertEqual(code, 1)
+        self.assertIn(f"octo is not {OWNER}", err)
+
+    def test_a_403_within_the_owner_carries_no_owner_note(self):
+        code, _, err = self.refused_with_403("17")
+        self.assertEqual(code, 1)
+        self.assertIn("does not exist", err)
+        self.assertNotIn("another owner", err)
+
+    def test_a_403_on_looking_up_the_other_issue_carries_no_owner_note(self):
+        """No link was attempted, so the note about GitHub refusing one is wrong."""
+        code, _, err = self.refused_with_403(
+            "octo/other#7", path=("GET", "/repos/octo/other/issues/7")
+        )
+        self.assertEqual(code, 1)
+        self.assertNotIn("another owner", err)
+
+    def test_a_proxy_403_for_another_owner_carries_no_owner_note(self):
+        """The note says GitHub refused the link; a proxy refusal is not GitHub's."""
+        with patch.dict(os.environ, IN_SESSION):
+            code, _, err = self.refused_with_403(
+                "octo/other#7",
+                payload={
+                    "message": "This GitHub API path is not available",
+                    "documentation_url": "https://docs.anthropic.com/en/docs/claude-code",
+                },
+            )
+        self.assertEqual(code, 1)
+        self.assertIn("session's proxy refused", err)
+        self.assertNotIn("another owner", err)
+
+    def test_dry_run_writes_nothing(self):
+        fake = FakeApi(two_issues())
+        code, out, err = run(["add", OWNER, REPO, "42", "--related", "17", "--dry-run"], fake)
+        self.assertEqual(code, 0, err)
+        self.assertIn("Would link:", out)
+        self.assertEqual(self.writes(fake), [])
 
 
 class TestRepeatedReference(unittest.TestCase):
@@ -1355,10 +1554,24 @@ class TestRelations(unittest.TestCase):
             directions = sorted(r.inverted for r in lgi.RELATIONS if r.family == family)
             self.assertEqual(directions, [False, True], family)
 
+    def test_the_related_family_has_one_plain_direction_only(self):
+        """A related link reads the same from both sides, so an inverse flag
+        would write the same link through another endpoint."""
+        directions = [r.inverted for r in lgi.RELATIONS if r.family == "related"]
+        self.assertEqual(directions, [False])
+
     def test_members_path_differs_by_family(self):
         holder = lgi.Issue(OWNER, REPO, 42, 4200, "t", False)
         self.assertTrue(lgi.members_path("dependency", holder).endswith("/dependencies/blocked_by"))
         self.assertTrue(lgi.members_path("sub-issue", holder).endswith("/sub_issues"))
+        self.assertTrue(lgi.members_path("related", holder).endswith("/relates_to"))
+
+    def test_an_unknown_family_fails_rather_than_reaching_another_endpoint(self):
+        holder = lgi.Issue(OWNER, REPO, 42, 4200, "t", False)
+        with self.assertRaises(KeyError):
+            lgi.members_path("relatd", holder)
+        with patch.object(lgi, "api", FakeApi(two_issues())), self.assertRaises(ValueError):
+            lgi.remove_link("relatd", holder, holder, "t")
 
     def test_script_is_executable(self):
         path = os.path.join(BIN, "link_gh_issues.py")

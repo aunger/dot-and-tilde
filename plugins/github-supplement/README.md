@@ -13,7 +13,7 @@ There, their 401 and 403 messages do not blame the token: they tell a proxy refu
 | Command | What it does |
 | --- | --- |
 | `update_gh_labels.sh OWNER REPO NUMBER [--add L]... [--remove L]...` | Adds and removes specific labels through GitHub's delta endpoints. The MCP tool's `labels` field replaces the whole set, which silently discards labels anyone else applied since it was read. |
-| `link_gh_issues.py add OWNER REPO NUMBER (--blocked-by N \| --parent-of N)` | Records an issue dependency or a sub-issue. |
+| `link_gh_issues.py add OWNER REPO NUMBER (--blocked-by N \| --parent-of N \| --related N)` | Records an issue dependency, a sub-issue or a related link. |
 | `delete_gh_comment.sh OWNER REPO COMMENT_ID` | Deletes one issue or PR comment, which the MCP tools have no verb for. |
 
 Each script's header documents its arguments and exit codes.
