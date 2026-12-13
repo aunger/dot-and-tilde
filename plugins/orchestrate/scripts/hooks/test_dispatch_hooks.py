@@ -304,6 +304,8 @@ class TestOrchestratorGuard(unittest.TestCase):
             "/repo/.Claude/worktrees/agent-x/app/Foo.kt",
             "/repo/.CLAUDE/WORKTREES/agent-x/README.md",
             "C:\\repo\\.Claude\\Worktrees\\agent-x\\Foo.kt",
+            # U+017F LONG S: str.lower() keeps it, but it case-folds to "s", as APFS folds it.
+            "/repo/.claude/worktree\u017f/agent-x/app/Foo.kt",
         ):
             code, message = orchestrator_guard.decide(main_call("Read", file_path=path))
             self.assertEqual(code, 2, path)
@@ -319,6 +321,8 @@ class TestOrchestratorGuard(unittest.TestCase):
             {"path": "/repo/.claude/skills/.."},
             {"path": "/repo/.claude", "glob": "*.md"},
             {"path": "/repo/.Claude", "glob": "*.md"},
+            {"path": "/repo/.claude/worktree\u017f", "glob": "*.md"},
+            {"path": "/repo/.claude/worktree\u017f/agent-x"},
             {"path": "/repo", "glob": "*.md"},
             {"path": "/REPO", "glob": "**/*.md"},
             {"path": "/", "glob": "*.md"},

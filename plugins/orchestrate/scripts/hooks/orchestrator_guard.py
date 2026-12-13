@@ -117,15 +117,17 @@ def _in_worktree(path):
     The comparison ignores case on every filesystem, so `.Claude/Worktrees`
     counts: on a case-insensitive one, such as macOS's default APFS, it names
     the same directory, and `realpath` there does not restore the on-disk case.
-    A genuinely distinct `.claude/Worktrees` on a case-sensitive filesystem is
-    refused too; that cost is accepted.
+    It uses `str.casefold`, Unicode default case folding as APFS applies it,
+    not `str.lower`, which leaves U+017F LONG S as it is although `worktreeſ`
+    folds to `worktrees`. A genuinely distinct `.claude/Worktrees` on a
+    case-sensitive filesystem is refused too; that cost is accepted.
     """
     try:
         forms = (os.path.normpath(path), os.path.realpath(path))
     except ValueError:
         return True
     for form in forms:
-        parts = form.replace("\\", "/").lower().split("/")
+        parts = form.replace("\\", "/").casefold().split("/")
         if any(
             parts[index] == ".claude" and parts[index + 1] == "worktrees"
             for index in range(len(parts) - 1)
@@ -135,13 +137,16 @@ def _in_worktree(path):
 
 
 def _within(path, directory, ignore_case=False):
-    """Return True when `path` is `directory` or lies under it, once both are resolved."""
+    """Return True when `path` is `directory` or lies under it, once both are resolved.
+
+    With `ignore_case`, both are case-folded first, as `_in_worktree` folds.
+    """
     if not directory:
         return False
     try:
         path, directory = os.path.realpath(path), os.path.realpath(directory)
         if ignore_case:
-            path, directory = path.lower(), directory.lower()
+            path, directory = path.casefold(), directory.casefold()
         relative = os.path.relpath(path, directory)
     except ValueError:
         return False
