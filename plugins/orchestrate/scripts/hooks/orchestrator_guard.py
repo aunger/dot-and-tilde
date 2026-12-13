@@ -16,8 +16,9 @@ non-negotiable rules from that skill:
   `.claude/` (the project configuration) or this plugin's directory (its
   reference files); a path under `.claude/worktrees/`, where the sub-agents'
   checkouts live, is refused whatever it is, whether it is there as written or
-  once its dot segments and symlinks are resolved, and so is a `.claude` directory
-  outside the project, such as ~/.claude/projects/ with its transcripts. The Orchestrator reads project instructions, not
+  once its dot segments and symlinks are resolved, and in any letter case. So
+  is a `.claude` directory outside the project, such as ~/.claude/projects/
+  with its transcripts. The Orchestrator reads project instructions, not
   source.
 - Grep is refused unless it searches a path Read would allow, or only
   Markdown files (`glob` ending in `.md`), since its matches are file content.
@@ -102,20 +103,26 @@ MODE_NOTE = (
 
 
 def _in_worktree(path):
-    """Return True when `path`, as written or as resolved, runs through `.claude/worktrees/`.
+    """Return True when `path`, as written or resolved, runs through `.claude/worktrees/`.
 
     Both forms have their dot segments removed, so `.claude/./worktrees` and
     `.claude/x/../worktrees` count. The written form catches a
     `.claude/worktrees` that is itself a symlink to elsewhere; the resolved
     form, which `_within` also uses, catches a symlink into a worktree. A path
     that cannot be resolved counts, so that it is refused.
+
+    The comparison ignores case on every filesystem, so `.Claude/Worktrees`
+    counts: on a case-insensitive one, such as macOS's default APFS, it names
+    the same directory, and `realpath` there does not restore the on-disk case.
+    A genuinely distinct `.claude/Worktrees` on a case-sensitive filesystem is
+    refused too; that cost is accepted.
     """
     try:
         forms = (os.path.normpath(path), os.path.realpath(path))
     except ValueError:
         return True
     for form in forms:
-        parts = form.replace("\\", "/").split("/")
+        parts = form.replace("\\", "/").lower().split("/")
         if any(
             parts[index] == ".claude" and parts[index + 1] == "worktrees"
             for index in range(len(parts) - 1)

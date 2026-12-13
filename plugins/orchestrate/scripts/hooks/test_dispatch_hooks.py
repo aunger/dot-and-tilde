@@ -296,6 +296,22 @@ class TestOrchestratorGuard(unittest.TestCase):
                 code, _ = orchestrator_guard.decide(main_call("Grep", pattern="x", **grep))
                 self.assertEqual(code, 2, grep)
 
+    def test_case_variants_do_not_get_past_the_worktree_rule(self):
+        # On a case-insensitive filesystem these name the worktree itself; the rule ignores
+        # case everywhere, so the test holds on a case-sensitive one too.
+        for path in (
+            "/repo/.claude/Worktrees/agent-x/app/Foo.kt",
+            "/repo/.Claude/worktrees/agent-x/app/Foo.kt",
+            "/repo/.CLAUDE/WORKTREES/agent-x/README.md",
+            "C:\\repo\\.Claude\\Worktrees\\agent-x\\Foo.kt",
+        ):
+            code, message = orchestrator_guard.decide(main_call("Read", file_path=path))
+            self.assertEqual(code, 2, path)
+            self.assertIn(".claude/worktrees/", message)
+            for grep in ({"path": path}, {"path": path, "glob": "*.md"}):
+                code, _ = orchestrator_guard.decide(main_call("Grep", pattern="x", **grep))
+                self.assertEqual(code, 2, grep)
+
     def test_symlinks_do_not_get_past_the_worktree_rule(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
