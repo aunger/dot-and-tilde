@@ -94,7 +94,7 @@ POST /issues/89/relates_to {#90}   -> 422 The relationship already exists.
 
 Checked 2026-12-07 in aunger/dot-and-tilde.
 
-Removing, pull requests, and issue aunger/vcs-automation#90 section 4, each test link removed or restored afterwards:
+Removing, pull requests, and an issue in aunger/vcs-automation, another repository of the same owner (#90, section 4), each test link removed or restored afterwards:
 
 ```text
 DELETE /issues/91/relates_to/{#89}                 -> 200; gone from both sides
