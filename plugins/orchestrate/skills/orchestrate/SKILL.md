@@ -183,10 +183,10 @@ Do not read or judge the explanation; note only which artifact the Reviewer must
 
 If the Author reported a PR number, apply the "Launch" transition to that PR:
 
-| Remove label  | Add label       |
-| ------------- | --------------- |
-| `orchestrate` | `orchestrating` |
-| `changes requested` | `changes done` |
+| Remove label        | Add label       |
+| ------------------- | --------------- |
+| `orchestrate`       | `orchestrating` |
+| `changes requested` | `changes done`  |
 
 This is how a PR created in any round gets `orchestrating`.
 
