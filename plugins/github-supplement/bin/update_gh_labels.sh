@@ -8,7 +8,7 @@
 # (PUT /issues/{n}/labels, or `labels` in a PATCH of the issue). An agent that
 # reads the current labels, computes the new set locally, and writes it back
 # races anyone else who touches labels in the meantime (another agent, a
-# workflow, or a human), silently discarding their change. See issue #710.
+# workflow, or a human), silently discarding their change.
 #
 # This script instead calls GitHub's native delta label endpoints, so it can
 # add and remove specific labels without ever reading or replacing the whole
