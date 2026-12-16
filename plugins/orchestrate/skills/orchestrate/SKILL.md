@@ -189,7 +189,6 @@ If the Author reported a PR number, apply the "Launch" transition to that PR:
 | `changes requested` | `changes done` |
 
 This is how a PR created in any round gets `orchestrating`.
-On a PR that already carries the label, the transition changes nothing.
 
 Then apply this transition to the issue if no PR exists:
 
