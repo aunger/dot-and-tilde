@@ -135,7 +135,7 @@ With `"replace_parent": true` it answers `201`, and the previous parent loses th
 
 ## Moving an issue to another repository
 
-Rechecked 2026-12-13 (#90, section 7):
+Rechecked 2026-12-13 (#104, item 4), after an earlier, shorter record in #90, section 7:
 
 - No REST route transfers an issue, in either API version: GitHub's [Issues REST page](https://docs.github.com/en/rest/issues/issues) documents none, and `POST .../issues/{n}/transfer` and `.../transfers` answer 404 under both `2022-11-28` and `2026-03-10`.
 - Transfer is GraphQL's `transferIssue`, which the proxy refuses, and `gh issue transfer`, which is built on GraphQL; the GitHub MCP server has no transfer tool.
