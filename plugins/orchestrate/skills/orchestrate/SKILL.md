@@ -181,16 +181,17 @@ When the Author returns it reports where its work is: a PR number, or the issue 
 A PR number selects the **PR path**; its absence selects the **no-PR path**.
 Do not read or judge the explanation; note only which artifact the Reviewer must examine.
 
-If the Author reported a PR number, apply the "Launch" transition to that PR:
+If the Author reported a PR number, apply this transition to that PR.
+Its first row is the Launch transition, which is how a PR created in any round gets `orchestrating`:
 
 | Remove label        | Add label       |
 | ------------------- | --------------- |
 | `orchestrate`       | `orchestrating` |
 | `changes requested` | `changes done`  |
 
-This is how a PR created in any round gets `orchestrating`.
+Also remove `changes requested` from the issue, where an earlier no-PR round may have left it.
 
-Then apply this transition to the issue if no PR exists:
+Otherwise, apply this transition to the issue:
 
 | Remove label        | Add label      |
 | ------------------- | -------------- |
