@@ -1,6 +1,7 @@
 # GitHub supplement
 
-Tools for agents that work on GitHub through the GitHub MCP server, covering what the server's tools leave out.
+Tools for agents that work on GitHub through `gh api` or, where a session has it, the GitHub MCP server.
+They cover what the server's tools leave out, and how GitHub's REST API behaves inside a Claude Code cloud session.
 
 ## Helpers on `PATH`
 

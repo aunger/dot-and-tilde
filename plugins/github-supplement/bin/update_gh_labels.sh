@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # update_gh_labels.sh: add and/or remove GitHub issue/PR labels as deltas via the REST API.
 #
-# Background: the only tool agents have for changing labels on GitHub Actions
-# for Web is `mcp__github__issue_write`, whose `labels` field is a *replacement
-# set*, not a delta. An agent that reads the current labels, computes the new
-# set locally, and writes it back races anyone else who touches labels in the
+# Background: an agent changes labels on GitHub with `gh api` or, where its
+# session has the GitHub MCP server, with `mcp__github__issue_write`. That
+# tool's `labels` field is a *replacement set*, not a delta, and so is a REST
+# call that sets the whole list (PUT /issues/{n}/labels, or `labels` in a PATCH
+# of the issue). An agent that reads the current labels, computes the new set
+# locally, and writes it back races anyone else who touches labels in the
 # meantime (another agent, a workflow, or a human), silently discarding their
 # change. See issue #710.
 #
