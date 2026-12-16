@@ -156,6 +156,8 @@ Apply this transition to **both the issue and the PR** (if a PR exists) when you
 | ------------- | --------------- |
 | `orchestrate` | `orchestrating` |
 
+A PR an Author opens later gets the same transition in "Assigning a Programmer".
+
 End any PR-activity subscription (`unsubscribe_pr_activity` or similar) and disregard any PR-activity event that still arrives.
 
 Then go to "Assigning a Programmer".
@@ -179,7 +181,17 @@ When the Author returns it reports where its work is: a PR number, or the issue 
 A PR number selects the **PR path**; its absence selects the **no-PR path**.
 Do not read or judge the explanation; note only which artifact the Reviewer must examine.
 
-Apply this transition to the PR if one exists, else to the issue:
+If the Author reported a PR number, apply the Launch transition to that PR, every round:
+
+| Remove label  | Add label       |
+| ------------- | --------------- |
+| `orchestrate` | `orchestrating` |
+
+Launch labels a PR only if one exists when you begin, so this is how a PR an Author opens in any round gets `orchestrating`.
+Without it, no label holds a merge gate from the Reviewer's `LGTM`, which removes `changes done`, until verification adds `verification needed` or the cycle ends.
+On a PR that already carries the label, the transition changes nothing.
+
+Then apply this transition to the PR if one exists, else to the issue:
 
 | Remove label        | Add label      |
 | ------------------- | -------------- |
