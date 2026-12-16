@@ -7,7 +7,7 @@ for `/dependencies/blocked_by` or `/relates_to`. This script writes the native
 link, so it shows in the issue sidebar; a blocking link also answers the
 `-is:blocked` search filters.
 
-Follows `update_gh_labels.sh` (issue #710) and
+Follows `update_gh_labels.sh` and
 `delete_gh_comment.sh` (issue #658): a plain REST call for
 environments with no `gh` CLI, standard library only.
 
