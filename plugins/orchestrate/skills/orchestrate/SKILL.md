@@ -181,17 +181,17 @@ When the Author returns it reports where its work is: a PR number, or the issue 
 A PR number selects the **PR path**; its absence selects the **no-PR path**.
 Do not read or judge the explanation; note only which artifact the Reviewer must examine.
 
-If the Author reported a PR number, apply the Launch transition to that PR, every round:
+If the Author reported a PR number, apply the "Launch" transition to that PR:
 
 | Remove label  | Add label       |
 | ------------- | --------------- |
 | `orchestrate` | `orchestrating` |
+| `changes requested` | `changes done` |
 
-Launch labels a PR only if one exists when you begin, so this is how a PR an Author opens in any round gets `orchestrating`.
-Without it, no label holds a merge gate from the Reviewer's `LGTM`, which removes `changes done`, until verification adds `verification needed` or the cycle ends.
+This is how a PR created in any round gets `orchestrating`.
 On a PR that already carries the label, the transition changes nothing.
 
-Then apply this transition to the PR if one exists, else to the issue:
+Then apply this transition to the issue if no PR exists:
 
 | Remove label        | Add label      |
 | ------------------- | -------------- |
