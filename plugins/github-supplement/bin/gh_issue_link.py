@@ -293,32 +293,34 @@ def add_link(
     body: dict[str, object] = {key: other.id}
     if replace_parent and family == "sub-issue":
         body["replace_parent"] = True
-    try:
-        status, payload = rest.api("POST", members_path(family, holder), token, body)
-    except ApiError as error:
-        # `_describe_failure` words this 403 as a missing link first, which is
-        # not the likely cause for another owner's issue: GitHub, not the
-        # session proxy, refused such a related link with it
+    hint = ""
+    if family == "related" and other.owner.lower() != holder.owner.lower():
+        # GitHub, not the session proxy, refused such a link with this 403
         # (aunger/dot-and-tilde#104, 2026-12-13).
-        if (
-            family == "related"
-            and error.status == 403
-            and other.owner.lower() != holder.owner.lower()
-            and not rest.refused_by_session_proxy(error.payload)
-        ):
-            raise ApiError(
-                error.status,
-                f"{error.message} Note: {other.owner} is not {holder.owner}, and GitHub has "
-                "refused related links to another owner's issue with this 403.",
-                error.payload,
-            ) from error
-        raise
+        hint = (
+            f"{other.owner} is not {holder.owner}, and GitHub has refused related links to "
+            "another owner's issue with this 403"
+        )
+    status, payload = rest.api(
+        "POST", members_path(family, holder), token, body, forbidden_hint=hint
+    )
     if status == 404:
         raise ApiError(
             404,
             rest._describe_failure(404, payload, "", fallback="the endpoint answered 404")
             + f"--nothing was written; check that {holder.slug} exists and is visible.",
         )
+
+
+# What a 403 "Resource not accessible by integration" most likely means on the
+# DELETE of a blocking link or sub-issue. Recorded for `.../sub_issue` in
+# aunger/dot-and-tilde#90 (see the github-api-in-session skill's evidence.md);
+# `.../dependencies/blocked_by` is assumed to answer alike. No POST drawing
+# this 403 has been probed, so an add gets no hint.
+MISSING_LINK_HINT = (
+    "GitHub answers 403 (not 404) when asked to remove a link that is not there, so the "
+    "link likely does not exist"
+)
 
 
 def remove_link(family: str, holder: Issue, other: Issue, token: str) -> None:
@@ -336,10 +338,21 @@ def remove_link(family: str, holder: Issue, other: Issue, token: str) -> None:
     """
     base = holder.path
     if family == "sub-issue":
-        rest.api("DELETE", f"{base}/sub_issue", token, {"sub_issue_id": other.id})
+        rest.api(
+            "DELETE",
+            f"{base}/sub_issue",
+            token,
+            {"sub_issue_id": other.id},
+            forbidden_hint=MISSING_LINK_HINT,
+        )
         return
     if family == "dependency":
-        rest.api("DELETE", f"{base}/dependencies/blocked_by/{other.id}", token)
+        rest.api(
+            "DELETE",
+            f"{base}/dependencies/blocked_by/{other.id}",
+            token,
+            forbidden_hint=MISSING_LINK_HINT,
+        )
         return
     if family != "related":
         raise ValueError(f"unknown link family {family!r}")

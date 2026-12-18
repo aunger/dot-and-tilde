@@ -20,7 +20,7 @@ import stat
 import unittest
 from unittest.mock import patch
 
-from gh_rest_fakes import BIN, IN_SESSION, run_main, setUpModule  # noqa: F401
+from gh_rest_fakes import BIN, IN_SESSION, refusal, run_main, setUpModule  # noqa: F401
 from gh_rest_fakes import refused as refused_by
 
 import _gh_rest as rest
@@ -28,6 +28,7 @@ import gh_issue_link as gil
 
 OWNER = "aunger"
 REPO = "gallery-button-for-pixel-camera"
+NOT_ACCESSIBLE = "Resource not accessible by integration"
 
 
 def issue_payload(number, id_=None, title=None, state="open", pull_request=False):
@@ -48,6 +49,10 @@ class FakeApi:
     `links` is keyed by (family, owner, repo, number)--the holder of the
     link--and holds the set of linked issue ids, which is exactly the shape the
     real membership endpoints return.
+
+    `errors` maps (method, path) to an exception to raise, or to a (status,
+    payload) refusal, which is worded as `api` would word it for the options
+    the caller passed.
     """
 
     def __init__(self, issues=None, links=None, errors=None, not_found=()):
@@ -60,11 +65,13 @@ class FakeApi:
         self.not_found = set(not_found)
         self.calls = []
 
-    def __call__(self, method, path, token, body=None):
+    def __call__(self, method, path, token, body=None, **options):
         self.calls.append((method, path, body))
 
         for (err_method, err_path), error in self.errors.items():
             if err_method == method and err_path == path:
+                if isinstance(error, tuple):
+                    raise refusal(*error, **options)
                 raise error
 
         if (method, path.split("?")[0]) in self.not_found:
@@ -495,31 +502,66 @@ class TestGuards(unittest.TestCase):
         self.assertIn("Would link:", out)
         self.assertFalse([c for c in fake.calls if c[0] in ("POST", "DELETE")])
 
-    def test_a_403_leads_with_the_missing_link_not_the_token(self):
+    def test_a_403_on_a_delete_leads_with_the_missing_link_not_the_token(self):
         """GitHub answers 403 for a link that is not there, which reads as a
         permission problem and is not one. Getting this backwards sends the
         reader off to mint a token they already have, so the order is tested."""
+        for flag, path, links in (
+            (
+                "--no-blocked_by",
+                f"/repos/{OWNER}/{REPO}/issues/42/dependencies/blocked_by/1700",
+                {("dependency", OWNER, REPO, 42): {1700}},
+            ),
+            (
+                "--no-sub_issues",
+                f"/repos/{OWNER}/{REPO}/issues/42/sub_issue",
+                {("sub-issue", OWNER, REPO, 42): {1700}},
+            ),
+        ):
+            with self.subTest(flag=flag):
+                fake = FakeApi(
+                    two_issues(),
+                    links=links,
+                    errors={("DELETE", path): (403, {"message": NOT_ACCESSIBLE})},
+                )
+                code, _, err = run([slug(42), flag, "17"], fake)
+                self.assertEqual(code, 1)
+                self.assertIn("does not exist", err)
+                self.assertIn("403 (not 404)", err)
+                # The permission cause is still offered, but second.
+                self.assertIn("issues: write", err)
+                self.assertLess(err.index("does not exist"), err.index("issues: write"))
+
+    def test_a_403_on_an_add_or_a_read_is_not_called_a_missing_link(self):
+        """No POST or GET has been seen to answer this 403 for an absent operand,
+        and the script has just read both issues, so the permission is named."""
+        blocked_by = f"/repos/{OWNER}/{REPO}/issues/42/dependencies/blocked_by"
+        for argv, method in (
+            ([slug(42), "--blocked_by", "17"], "POST"),
+            ([slug(42), "--blocked_by"], "GET"),
+        ):
+            with self.subTest(method=method):
+                path = blocked_by if method == "POST" else f"{blocked_by}?per_page=100&page=1"
+                fake = FakeApi(
+                    two_issues(), errors={(method, path): (403, {"message": NOT_ACCESSIBLE})}
+                )
+                code, _, err = run(argv, fake)
+                self.assertEqual(code, 1)
+                self.assertNotIn("does not exist", err)
+                self.assertIn("lacks permission", err)
+
+    def test_a_403_on_removing_a_related_link_is_not_called_a_missing_link(self):
+        """That DELETE answers 200 for a link that is not there."""
+        relates_to = f"/repos/{OWNER}/{REPO}/issues/42/relates_to/1700"
         fake = FakeApi(
             two_issues(),
-            errors={
-                ("POST", f"/repos/{OWNER}/{REPO}/issues/42/dependencies/blocked_by"): rest.ApiError(
-                    403,
-                    rest._describe_failure(
-                        403,
-                        {"message": "Resource not accessible by integration"},
-                        "",
-                        path=f"/repos/{OWNER}/{REPO}/issues/42/dependencies/blocked_by",
-                    ),
-                )
-            },
+            links={("related", OWNER, REPO, 42): {1700}},
+            errors={("DELETE", relates_to): (403, {"message": NOT_ACCESSIBLE})},
         )
-        code, _, err = run([slug(42), "--blocked_by", "17"], fake)
+        code, _, err = run([slug(42), "--no-relates_to", "17"], fake)
         self.assertEqual(code, 1)
-        self.assertIn("does not exist", err)
-        self.assertIn("403 (not 404)", err)
-        # The permission cause is still offered, but second.
-        self.assertIn("issues: write", err)
-        self.assertLess(err.index("does not exist"), err.index("issues: write"))
+        self.assertNotIn("does not exist", err)
+        self.assertIn("lacks permission", err)
 
 
 # ---------------------------------------------------------------------------
@@ -678,7 +720,7 @@ class TestWritesAreNotAssumed(unittest.TestCase):
         `missing_ok` has to cover both, not only the status code.
         """
 
-        def api(method, path, token, body=None):
+        def api(method, path, token, body=None, **options):
             head = path.split("?")[0]
             for number, id_ in ((42, 4200), (17, 1700)):
                 if head.endswith(f"/issues/{number}"):
@@ -789,25 +831,25 @@ class TestRelated(unittest.TestCase):
         """
         issues = two_issues()
         issues[("octo", "other", 7)] = issue_payload(7, id_=700)
-        payload = payload or {"message": "Resource not accessible by integration"}
+        payload = payload or {"message": NOT_ACCESSIBLE}
         method_path = path or ("POST", self.RELATES_TO)
-        error = rest.ApiError(
-            403, rest._describe_failure(403, payload, "", path=method_path[1]), payload
-        )
-        fake = FakeApi(issues, errors={method_path: error})
+        fake = FakeApi(issues, errors={method_path: (403, payload)})
         return run([slug(42), "--relates_to", ref], fake)
 
     def test_a_403_for_another_owner_names_the_owner(self):
-        """`_describe_failure` leads with a missing link, which another owner's
-        issue is not; GitHub refused that link with this 403."""
+        """GitHub refused a related link to another owner's issue with this 403,
+        so that is named ahead of the permission."""
         code, _, err = self.refused_with_403("octo/other#7")
         self.assertEqual(code, 1)
         self.assertIn(f"octo is not {OWNER}", err)
+        self.assertLess(err.index("another owner"), err.index("issues: write"))
+        self.assertNotIn("does not exist", err)
 
     def test_a_403_within_the_owner_carries_no_owner_note(self):
         code, _, err = self.refused_with_403("17")
         self.assertEqual(code, 1)
-        self.assertIn("does not exist", err)
+        self.assertIn("lacks permission", err)
+        self.assertNotIn("does not exist", err)
         self.assertNotIn("another owner", err)
 
     def test_a_403_on_looking_up_the_other_issue_carries_no_owner_note(self):
@@ -966,11 +1008,11 @@ class TestOneParent(unittest.TestCase):
         """A fake whose `/parent` answers 200 with something that is not an issue."""
 
         class Fake(FakeApi):
-            def __call__(self, method, path, token, body=None):
+            def __call__(self, method, path, token, body=None, **options):
                 if method == "GET" and path.split("?")[0].endswith("/issues/42/parent"):
                     self.calls.append((method, path, body))
                     return 200, payload
-                return super().__call__(method, path, token, body)
+                return super().__call__(method, path, token, body, **options)
 
         return Fake(three_issues(), links={("sub-issue", OWNER, REPO, 17): {4200}})
 
@@ -1103,7 +1145,7 @@ class TestRedirect(unittest.TestCase):
     def test_a_redirected_write_is_a_failure_not_a_link(self):
         """The refusal lands on the POST, which is the call a rename rewrites."""
 
-        def api(method, path, token, body=None):
+        def api(method, path, token, body=None, **options):
             if method == "POST":
                 raise rest.ApiError(301, rest._describe_failure(301, {"message": "Moved"}, ""))
             if path.endswith("/issues/42"):
@@ -1127,7 +1169,7 @@ class TestShowCounts(unittest.TestCase):
     def test_an_entry_that_is_not_an_issue_is_not_counted(self):
         blocked_by = f"/repos/{OWNER}/{REPO}/issues/42/dependencies/blocked_by"
 
-        def api(method, path, token, body=None):
+        def api(method, path, token, body=None, **options):
             if path.endswith("/issues/42"):
                 return 200, issue_payload(42, id_=4200)
             if path.startswith(blocked_by):
@@ -1147,7 +1189,7 @@ class TestShowCounts(unittest.TestCase):
         """`none` denies the link; entries that carried no issue do not."""
         blocked_by = f"/repos/{OWNER}/{REPO}/issues/42/dependencies/blocked_by"
 
-        def api(method, path, token, body=None):
+        def api(method, path, token, body=None, **options):
             if path.endswith("/issues/42"):
                 return 200, issue_payload(42, id_=4200)
             if path.startswith(blocked_by):

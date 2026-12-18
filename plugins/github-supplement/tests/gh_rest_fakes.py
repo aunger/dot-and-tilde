@@ -37,6 +37,17 @@ def setUpModule():
     unittest.addModuleCleanup(outside_session().stop)
 
 
+def refusal(status, payload, **options):
+    """The ApiError `api` raises for this answer, worded with the caller's options."""
+    return rest.ApiError(
+        status,
+        rest._describe_failure(
+            status, payload, "", forbidden_hint=options.get("forbidden_hint", "")
+        ),
+        payload,
+    )
+
+
 def run_main(main, argv, fake, token="t0ken", env=None):
     """Run a helper's main() with `fake` as `api`, returning (exit code, stdout, stderr)."""
     out, err = io.StringIO(), io.StringIO()

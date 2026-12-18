@@ -50,7 +50,7 @@ class FakeApi:
         self.answers = answers or {}
         self.calls = []
 
-    def __call__(self, method, path, token, body=None):
+    def __call__(self, method, path, token, body=None, **options):
         self.calls.append((method, path))
         answer = self.answers.get((method, path))
         if isinstance(answer, Exception):

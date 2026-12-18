@@ -46,7 +46,7 @@ class FakeApi:
         self.answers = answers or {}
         self.calls = []
 
-    def __call__(self, method, path, token, body=None):
+    def __call__(self, method, path, token, body=None, **options):
         self.calls.append((method, path, body))
         answer = self.answers.get((method, path.split("?")[0]))
         if isinstance(answer, Exception):
@@ -99,7 +99,8 @@ class TestRemove(unittest.TestCase):
     def test_a_refused_removal_is_reported_as_a_permission_not_a_missing_link(self):
         """GitHub answers 404 for a missing label, so a 403 here is the permission.
 
-        This runs through the real `api`, which picks the wording by path.
+        This runs through the real `api`, which names the permission for a 403
+        unless the caller gives another likelier cause, and this one gives none.
         """
         body = json.dumps({"message": "Resource not accessible by integration"})
         opener = FakeOpener(http_error(403, body))

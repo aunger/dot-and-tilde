@@ -349,20 +349,13 @@ def _retry_delay(headers: object) -> float | None:
     return RETRY_DELAY_SECONDS
 
 
-# The issue-relationship endpoints: blocking links, sub-issues and the parent,
-# and related links. Only these answer 403 for an operand that does not exist.
-_RELATIONSHIP_PATH = re.compile(
-    r"/issues/\d+/(?:dependencies|sub_issues?|parent|relates_to)(?:[/?]|$)"
-)
-
-
 def _describe_failure(
     status: int,
     payload: object,
     raw: str,
     fallback: str = "",
-    path: str = "",
     rate_limited: bool = False,
+    forbidden_hint: str = "",
 ) -> str:
     """Turn an error response into one line that says what to do about it.
 
@@ -370,10 +363,11 @@ def _describe_failure(
     without one the line would render the bare `HTTP {status}` default and read
     as "HTTP 404: HTTP 404".
 
-    `path` is the request's, and decides whether a 403 is explained as a
-    missing link: only the relationship endpoints answer one for an operand
-    that does not exist. On a label or a comment the same 403 is a refused
-    permission, and saying otherwise would send the reader to the wrong cause.
+    `forbidden_hint` is the caller's likelier cause for GitHub's 403 "Resource
+    not accessible by integration", which GitHub also answers for causes that
+    are not a permission: a DELETE of a blocking link or sub-issue that is not
+    there, or a related link to another owner's issue. Only the caller knows
+    which request it made, so with no hint the 403 is a refused permission.
 
     `rate_limited` is `_rate_limited`'s verdict, the one api() also retries
     on: such a refusal is explained as a wait rather than as a missing
@@ -406,22 +400,21 @@ def _describe_failure(
             "--GitHub is rate-limiting these requests; this is not a permission problem. "
             "Wait for the limit to reset, then re-run."
         )
-    # GitHub returns this one wording for two unrelated causes and distinguishes
-    # neither. Naming the likelier one first matters: reading it as a permission
+    # GitHub returns this one wording for unrelated causes and distinguishes
+    # none. Naming the likelier one first matters: reading it as a permission
     # verdict sends the reader off to mint a token they already have.
     elif (
         status in (401, 403)
+        and forbidden_hint
         and "not accessible by integration" in message.lower()
-        and _RELATIONSHIP_PATH.search(path)
     ):
         if in_session:
-            credential, then = "credential", f". If it does, {session_refusal(payload)}."
+            check = f"note that {session_refusal(payload)}"
         else:
-            credential, then = "token", ", then check that GITHUB_TOKEN has 'issues: write' here."
+            check = "check that GITHUB_TOKEN has 'issues: write' here"
         message += (
-            "--this usually means the link or issue the request names does not exist, "
-            f"not that the {credential} lacks permission: GitHub answers 403 (not 404) when asked "
-            f"to remove a link that is not there. Check the link exists{then}"
+            f"--{forbidden_hint}. That is likelier than a missing permission; if it is not "
+            f"the cause, {check}."
         )
     elif status in (301, 302, 303, 307, 308):
         message += (
@@ -451,12 +444,22 @@ def _parse(raw: str, status: int) -> object:
         ) from None
 
 
-def api(method: str, path: str, token: str, body: dict | None = None) -> tuple[int, object]:
+def api(
+    method: str,
+    path: str,
+    token: str,
+    body: dict | None = None,
+    *,
+    forbidden_hint: str = "",
+) -> tuple[int, object]:
     """Call the GitHub REST API and return (status, parsed body).
 
     Raises ApiError on any status the caller did not ask to see. 404 is
     returned rather than raised, because for these endpoints it is a legitimate
     answer ("no parent", "that link is already gone") as often as it is a fault.
+
+    `forbidden_hint` is what a 403 "Resource not accessible by integration"
+    most likely means for this request; see `_describe_failure`.
     """
     url = f"{API_ROOT}{path}"
     data = json.dumps(body).encode() if body is not None else None
@@ -490,7 +493,13 @@ def api(method: str, path: str, token: str, body: dict | None = None) -> tuple[i
                 return 404, payload
             raise ApiError(
                 error.code,
-                _describe_failure(error.code, payload, raw, path=path, rate_limited=rate_limited),
+                _describe_failure(
+                    error.code,
+                    payload,
+                    raw,
+                    rate_limited=rate_limited,
+                    forbidden_hint=forbidden_hint,
+                ),
                 payload,
             ) from error
         except urllib.error.URLError as error:

@@ -338,6 +338,8 @@ GITHUB_DOCS = "https://docs.github.com/rest"
 PROXY_REFUSED = "session's proxy refused the request, so no change to GITHUB_TOKEN helps"
 GITHUB_REFUSED = "GitHub refused the request with the credential the Claude Code session's proxy"
 SKILL = "github-supplement:github-api-in-session"
+NOT_ACCESSIBLE = "Resource not accessible by integration"
+HINT = "GitHub answers 403 (not 404) for a link that is not there, so it likely does not exist"
 RELATIONSHIP = "/repos/o/r/issues/1/dependencies/blocked_by"
 # Paths the helpers call that are not relationship endpoints: a label removal,
 # the label add, and a comment.
@@ -351,10 +353,10 @@ NOT_RELATIONSHIPS = (
 class TestSessionRefusals(unittest.TestCase):
     """A 401 or 403 in a session is not about GITHUB_TOKEN, and must not say it is."""
 
-    def describe(self, status, message, documentation_url, env=IN_SESSION, path=RELATIONSHIP):
+    def describe(self, status, message, documentation_url, env=IN_SESSION, hint=""):
         payload = {"message": message, "documentation_url": documentation_url}
         with patch.dict(os.environ, env):
-            return rest._describe_failure(status, payload, "", path=path)
+            return rest._describe_failure(status, payload, "", forbidden_hint=hint)
 
     def test_a_proxy_refusal_says_no_token_change_helps(self):
         for status in (401, 403):
@@ -364,7 +366,7 @@ class TestSessionRefusals(unittest.TestCase):
                 self.assertNotIn("check that GITHUB_TOKEN", line)
 
     def test_a_proxy_refusal_is_not_read_as_a_missing_link(self):
-        line = self.describe(403, "Resource not accessible by integration", PROXY_DOCS)
+        line = self.describe(403, NOT_ACCESSIBLE, PROXY_DOCS, hint=HINT)
         self.assertIn(PROXY_REFUSED, line)
         self.assertNotIn("does not exist", line)
 
@@ -376,8 +378,8 @@ class TestSessionRefusals(unittest.TestCase):
                 self.assertIn(SKILL, line)
                 self.assertNotIn("set and valid", line)
 
-    def test_the_relationship_403_still_leads_with_the_missing_link(self):
-        line = self.describe(403, "Resource not accessible by integration", GITHUB_DOCS)
+    def test_a_hint_leads_ahead_of_the_session_credential(self):
+        line = self.describe(403, NOT_ACCESSIBLE, GITHUB_DOCS, hint=HINT)
         self.assertIn("does not exist", line)
         self.assertIn("403 (not 404)", line)
         self.assertIn(GITHUB_REFUSED, line)
@@ -389,44 +391,28 @@ class TestSessionRefusals(unittest.TestCase):
         line = self.describe(401, "Bad credentials", PROXY_DOCS, env={})
         self.assertIn("check that GITHUB_TOKEN is set and valid", line)
         self.assertNotIn("proxy", line)
-        line = self.describe(403, "Resource not accessible by integration", GITHUB_DOCS, env={})
-        self.assertIn("issues: write", line)
+        line = self.describe(403, NOT_ACCESSIBLE, GITHUB_DOCS, env={}, hint=HINT)
+        self.assertLess(line.index("does not exist"), line.index("issues: write"))
         self.assertNotIn("proxy", line)
 
-    def test_every_relationship_endpoint_gets_the_missing_link_wording(self):
-        for tail in (
-            "dependencies/blocked_by",
-            "dependencies/blocked_by/7",
-            "sub_issues",
-            "sub_issue",
-            "parent",
-            "relates_to",
-            "relates_to/7",
-        ):
-            path = f"/repos/o/r/issues/1/{tail}"
-            with self.subTest(path=path):
-                line = self.describe(
-                    403, "Resource not accessible by integration", GITHUB_DOCS, env={}, path=path
-                )
-                self.assertIn("does not exist", line)
+    def test_a_hint_explains_only_githubs_ambiguous_403(self):
+        """Another 403 message, or another status, is not what the hint is about."""
+        for status, message in ((403, "Must have admin rights to Repository."), (404, "Not Found")):
+            with self.subTest(status=status):
+                line = self.describe(status, message, GITHUB_DOCS, env={}, hint=HINT)
+                self.assertNotIn("does not exist", line)
 
-    def test_a_403_on_a_label_or_comment_is_a_permission_not_a_missing_link(self):
-        """Only the relationship endpoints answer 403 for an absent operand;
-        a missing label answers 404. Elsewhere the 403 is the permission."""
-        for path in NOT_RELATIONSHIPS:
-            with self.subTest(path=path):
-                outside = self.describe(
-                    403, "Resource not accessible by integration", GITHUB_DOCS, env={}, path=path
-                )
-                self.assertNotIn("does not exist", outside)
-                self.assertNotIn("link", outside)
-                self.assertIn("token lacks permission", outside)
-                inside = self.describe(
-                    403, "Resource not accessible by integration", GITHUB_DOCS, path=path
-                )
-                self.assertNotIn("does not exist", inside)
-                self.assertNotIn("lacks permission", inside)
-                self.assertIn(GITHUB_REFUSED, inside)
+    def test_without_a_hint_a_403_is_a_permission_not_a_missing_link(self):
+        """A missing label answers 404, and no add has been seen to answer this
+        403 for an absent operand; without the caller's hint it is the permission."""
+        outside = self.describe(403, NOT_ACCESSIBLE, GITHUB_DOCS, env={})
+        self.assertNotIn("does not exist", outside)
+        self.assertNotIn("link", outside)
+        self.assertIn("token lacks permission", outside)
+        inside = self.describe(403, NOT_ACCESSIBLE, GITHUB_DOCS)
+        self.assertNotIn("does not exist", inside)
+        self.assertNotIn("lacks permission", inside)
+        self.assertIn(GITHUB_REFUSED, inside)
 
     def test_a_rate_limit_403_is_a_wait_not_a_permission_or_a_missing_link(self):
         """GitHub answers 403 for both kinds of rate limit, on every path.
@@ -466,14 +452,14 @@ class TestSessionRefusals(unittest.TestCase):
         self.assertEqual(len(opener.calls), 1)
         slept.assert_not_called()
 
-    def test_api_passes_its_path_to_the_wording(self):
-        body = json.dumps({"message": "Resource not accessible by integration"})
-        for path, missing_link in ((RELATIONSHIP, True), (NOT_RELATIONSHIPS[0], False)):
-            with self.subTest(path=path):
+    def test_api_passes_its_hint_to_the_wording(self):
+        body = json.dumps({"message": NOT_ACCESSIBLE})
+        for hint, missing_link in ((HINT, True), ("", False)):
+            with self.subTest(hint=hint):
                 opener = FakeOpener(http_error(403, body))
                 with patch.object(rest, "_OPENER", opener):
                     with self.assertRaises(rest.ApiError) as caught:
-                        rest.api("DELETE", path, "t")
+                        rest.api("DELETE", RELATIONSHIP, "t", forbidden_hint=hint)
                 self.assertEqual("does not exist" in caught.exception.message, missing_link)
 
     def test_a_refusal_reaches_the_report_through_api(self):
@@ -661,7 +647,7 @@ class TestPagination(unittest.TestCase):
     def _api(self, pages):
         seen = []
 
-        def api(method, path, token, body=None):
+        def api(method, path, token, body=None, **options):
             page = int(path.split("&page=")[1])
             seen.append(page)
             return pages[page - 1] if page <= len(pages) else (200, [])
