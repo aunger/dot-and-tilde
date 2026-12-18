@@ -451,10 +451,10 @@ def api(method: str, path: str, token: str, body: dict | None = None) -> tuple[i
     raise AssertionError("unreachable")
 
 
-def paged(path: str, token: str, missing_ok: bool = True) -> list:
+def paged(path: str, token: str, missing_ok: bool = True, listing: str = "links") -> list:
     """Read every page of a list endpoint.
 
-    `missing_ok` is what separates the two readers. For `show`, a 404 is an
+    `missing_ok` is what separates the two readers. For a read of links, a 404 is an
     answer ("nothing is linked") and an empty list is right. For the pre-read
     that decides whether a link is already there, it is not: reading "no links"
     off an endpoint that was never reached would report `Already unlinked` for
@@ -467,6 +467,9 @@ def paged(path: str, token: str, missing_ok: bool = True) -> list:
     `missing_ok` covers the first page only. A later page that cannot be read
     is not "nothing is linked": the earlier pages proved otherwise, so
     returning what was collected would truncate the list without saying so.
+
+    `listing` names what the endpoint lists, for the message that says it is
+    unknown.
     """
     items: list = []
     page = 1
@@ -477,7 +480,7 @@ def paged(path: str, token: str, missing_ok: bool = True) -> list:
                 raise ApiError(
                     status,
                     f"HTTP {status}: {path} page {page} could not be read, "
-                    "so the links are unknown",
+                    f"so the {listing} are unknown",
                 )
             break
         items.extend(payload)

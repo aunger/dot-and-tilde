@@ -128,7 +128,7 @@ A model or effort the user names at launch wins over the label; with neither a c
 Neither is checked against the other; Claude's [effort documentation](https://platform.claude.com/docs/en/build-with-claude/effort) says which levels each model supports.
 Each of the four prefixes is a mutually exclusive group (the merge gate's `exclusive-prefixes`, below), so a work item carries at most one label of each.
 
-Transitions are applied with github-supplement's `update_gh_labels.sh`, never with a tool that replaces the whole label set.
+Transitions are applied with github-supplement's `gh_label.py`, never with a tool that replaces the whole label set.
 
 ### The merge gate
 
