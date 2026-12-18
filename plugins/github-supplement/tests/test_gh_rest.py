@@ -5,12 +5,15 @@ No test here touches the network: `_OPENER` or `api` is replaced by a fake.
 Each helper's own tests cover only what that helper adds.
 """
 
+import argparse
 import ast
 import io
 import json
 import os
 import stat
+import subprocess
 import sys
+import tempfile
 import time
 import unittest
 import urllib.error
@@ -85,6 +88,220 @@ class TestParseRef(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     rest.parse_ref(ref, OWNER, REPO)
 
+    def test_a_url_with_anything_after_the_number_is_refused(self):
+        """Unanchored, `.../issues/5#event-1` would be read as #5."""
+        for suffix in ("/", "?q=1", "#event-123", "/files", "#issuecomment-"):
+            ref = f"https://github.com/octo/other/issues/5{suffix}"
+            with self.subTest(ref=ref):
+                with self.assertRaises(ValueError):
+                    rest.parse_ref(ref, OWNER, REPO)
+
+    def test_a_comment_url_is_not_an_issue(self):
+        for ref in (
+            "https://github.com/octo/other/issues/5#issuecomment-123",
+            "https://github.com/octo/other/pull/5#issuecomment-123",
+        ):
+            with self.subTest(ref=ref):
+                with self.assertRaises(ValueError) as caught:
+                    rest.parse_ref(ref, OWNER, REPO)
+                self.assertIn("comment", str(caught.exception))
+
+    def test_a_bare_number_with_no_default_resolves_against_origin(self):
+        with patch.object(rest, "origin_repo", return_value=("octo", "other")) as origin:
+            self.assertEqual(rest.parse_ref("#8"), ("octo", "other", 8))
+        origin.assert_called_once_with()
+
+    def test_a_full_reference_never_reads_origin(self):
+        with patch.object(rest, "origin_repo", side_effect=AssertionError("read")):
+            self.assertEqual(rest.parse_ref("octo/other#8"), ("octo", "other", 8))
+
+    def test_a_bare_number_with_no_origin_asks_for_a_full_reference(self):
+        with patch.object(rest, "origin_repo", side_effect=ValueError("no origin here")):
+            with self.assertRaises(ValueError) as caught:
+                rest.parse_ref("8")
+        self.assertIn("no origin here", str(caught.exception))
+        self.assertIn("owner/repo#N", str(caught.exception))
+
+
+class TestParseCommentRef(unittest.TestCase):
+    def test_a_comment_url_gives_the_comment_id(self):
+        for kind in ("issues", "pull"):
+            ref = f"https://github.com/octo/other/{kind}/5#issuecomment-123"
+            with self.subTest(ref=ref):
+                self.assertEqual(rest.parse_comment_ref(ref, OWNER, REPO), ("octo", "other", 123))
+
+    def test_a_bare_id_is_in_the_default_repository(self):
+        self.assertEqual(rest.parse_comment_ref(" 123 ", OWNER, REPO), (OWNER, REPO, 123))
+
+    def test_a_bare_id_with_no_default_resolves_against_origin(self):
+        with patch.object(rest, "origin_repo", return_value=("octo", "other")):
+            self.assertEqual(rest.parse_comment_ref("123"), ("octo", "other", 123))
+
+    def test_a_review_comment_is_refused(self):
+        """Those live under /pulls/comments/{id}, which no helper here handles."""
+        for ref in (
+            "https://github.com/octo/other/pull/5#discussion_r123",
+            "https://github.com/octo/other/pull/5/files#r123",
+            "https://api.github.com/repos/octo/other/pulls/comments/123",
+        ):
+            with self.subTest(ref=ref):
+                with self.assertRaises(ValueError) as caught:
+                    rest.parse_comment_ref(ref, OWNER, REPO)
+                self.assertIn("review comment", str(caught.exception))
+
+    def test_an_issue_url_without_a_comment_is_refused(self):
+        with self.assertRaises(ValueError) as caught:
+            rest.parse_comment_ref("https://github.com/octo/other/issues/5", OWNER, REPO)
+        self.assertIn("#issuecomment-", str(caught.exception))
+
+    def test_anything_else_is_refused(self):
+        for ref in (
+            "",
+            "#123",
+            "octo/other#5",
+            "https://github.com/octo/other/issues/5#issuecomment-123/",
+            "https://github.com/octo/other/issues/5#issuecomment-123?x",
+            "https://example.com/octo/other/issues/5#issuecomment-123",
+        ):
+            with self.subTest(ref=ref):
+                with self.assertRaises(ValueError):
+                    rest.parse_comment_ref(ref, OWNER, REPO)
+
+
+# ---------------------------------------------------------------------------
+# The origin remote
+# ---------------------------------------------------------------------------
+
+
+ACCEPTED_REMOTES = (
+    "https://github.com/octo/other",
+    "https://github.com/octo/other.git",
+    "https://x-access-token:secret@github.com/octo/other.git",
+    "git@github.com:octo/other",
+    "git@github.com:octo/other.git",
+    "ssh://git@github.com/octo/other",
+    "ssh://git@github.com/octo/other.git",
+    "http://local_proxy@127.0.0.1:41297/git/octo/other",
+    "http://127.0.0.1:41297/git/octo/other.git",
+    "http://localhost:8080/git/octo/other",
+)
+REFUSED_REMOTES = (
+    "https://gitlab.com/octo/other.git",
+    "https://github.example.com/octo/other.git",
+    "git@gitlab.com:octo/other.git",
+    "https://github.com/octo/other/extra",
+    "https://github.com/octo",
+    "http://proxy.example.com/git/octo/other",
+    "/srv/git/octo/other.git",
+)
+
+
+def git(cwd, *args):
+    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+
+
+class TestOriginRemote(unittest.TestCase):
+    def test_each_accepted_remote_url_names_its_repository(self):
+        for url in ACCEPTED_REMOTES:
+            with self.subTest(url=url):
+                self.assertEqual(rest.repo_from_remote_url(url), ("octo", "other"))
+
+    def test_any_other_remote_url_is_refused(self):
+        for url in REFUSED_REMOTES:
+            with self.subTest(url=url):
+                self.assertIsNone(rest.repo_from_remote_url(url))
+
+    def test_origin_is_read_from_the_repository(self):
+        with tempfile.TemporaryDirectory() as directory:
+            git(directory, "init", "-q")
+            git(directory, "remote", "add", "origin", "https://example.invalid/x")
+            for url in ACCEPTED_REMOTES:
+                with self.subTest(url=url):
+                    git(directory, "remote", "set-url", "origin", url)
+                    self.assertEqual(rest.origin_repo(directory), ("octo", "other"))
+
+    def test_origin_on_another_host_is_refused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            git(directory, "init", "-q")
+            git(directory, "remote", "add", "origin", "https://gitlab.com/octo/other.git")
+            with self.assertRaises(ValueError) as caught:
+                rest.origin_repo(directory)
+        self.assertIn("not a github.com repository", str(caught.exception))
+
+    def test_a_repository_with_no_origin_is_refused_even_with_another_remote(self):
+        """Another remote is not guessed at: it can be the wrong repository."""
+        with tempfile.TemporaryDirectory() as directory:
+            git(directory, "init", "-q")
+            git(directory, "remote", "add", "upstream", "https://github.com/octo/other.git")
+            with self.assertRaises(ValueError) as caught:
+                rest.origin_repo(directory)
+        self.assertIn("origin", str(caught.exception))
+
+    def test_outside_a_repository_is_refused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES": os.path.dirname(directory)}):
+                with self.assertRaises(ValueError) as caught:
+                    rest.origin_repo(directory)
+        self.assertIn("not in a git repository", str(caught.exception))
+
+
+# ---------------------------------------------------------------------------
+# Flag pairs
+# ---------------------------------------------------------------------------
+
+
+def pair_parser(**overrides):
+    parser = argparse.ArgumentParser(prog="t", allow_abbrev=False)
+    parser.add_argument("issue")
+    options = dict(dest="ops", metavar="X", add_help="add", remove_help="remove")
+    options.update(overrides)
+    rest.add_flag_pair(parser, "relates_to", "rel", **options)
+    rest.add_flag_pair(parser, "labels", "label", **options)
+    return parser
+
+
+class TestFlagPair(unittest.TestCase):
+    def test_flags_are_recorded_in_the_order_typed(self):
+        args = pair_parser().parse_args(
+            ["1", "--labels", "a", "--no-rel", "2", "--label", "--relates-to", "3"]
+        )
+        self.assertEqual(
+            args.ops,
+            [
+                rest.FlagOp("labels", False, ("a",)),
+                rest.FlagOp("relates_to", True, ("2",)),
+                rest.FlagOp("labels", False, ()),
+                rest.FlagOp("relates_to", False, ("3",)),
+            ],
+        )
+        self.assertEqual([op.reads for op in args.ops], [False, False, True, False])
+
+    def test_no_flags_records_nothing(self):
+        self.assertIsNone(pair_parser().parse_args(["1"]).ops)
+
+    def test_a_value_starting_with_a_dash_is_given_with_an_equals_sign(self):
+        args = pair_parser().parse_args(["1", "--labels=-foo", "--no-labels=-bar"])
+        self.assertEqual(
+            args.ops,
+            [rest.FlagOp("labels", False, ("-foo",)), rest.FlagOp("labels", True, ("-bar",))],
+        )
+
+    def test_spellings_drop_or_hyphenate_the_underscore(self):
+        self.assertEqual(rest.spellings("relates_to"), ["relates_to", "relatesto", "relates-to"])
+        self.assertEqual(rest.spellings("labels"), ["labels"])
+
+    def test_a_parser_that_accepts_prefixes_is_refused(self):
+        with self.assertRaises(ValueError):
+            rest.add_flag_pair(
+                argparse.ArgumentParser(),
+                "labels",
+                "label",
+                dest="ops",
+                metavar="X",
+                add_help="",
+                remove_help="",
+            )
+
 
 # ---------------------------------------------------------------------------
 # A Claude Code session, whose proxy supplies the credential
@@ -123,7 +340,6 @@ GITHUB_DOCS = "https://docs.github.com/rest"
 PROXY_REFUSED = "session's proxy refused the request, so no change to GITHUB_TOKEN helps"
 GITHUB_REFUSED = "GitHub refused the request with the credential the Claude Code session's proxy"
 SKILL = "github-supplement:github-api-in-session"
-
 
 
 class TestSessionRefusals(unittest.TestCase):
@@ -228,6 +444,7 @@ class TestRetryDelay(unittest.TestCase):
 
 class TestRedirect(unittest.TestCase):
     """urllib turns a redirected POST into a GET, so a write must refuse one."""
+
     def test_the_opener_refuses_to_follow(self):
         handler = rest._NoRedirect()
         self.assertIsNone(handler.redirect_request(None, None, 301, "", {}, "http://x/"))
@@ -257,7 +474,9 @@ class TestRedirect(unittest.TestCase):
         opener = FakeOpener(http_error(301, '{"message": "Moved Permanently"}'))
         with patch.object(rest, "_OPENER", opener):
             with self.assertRaises(rest.ApiError) as caught:
-                rest.api("POST", "/repos/o/r/issues/1/dependencies/blocked_by", "t", {"issue_id": 2})
+                rest.api(
+                    "POST", "/repos/o/r/issues/1/dependencies/blocked_by", "t", {"issue_id": 2}
+                )
         self.assertEqual([method for method, _ in opener.calls], ["POST"])
         self.assertEqual(caught.exception.status, 301)
         self.assertIn("renamed", caught.exception.message)
@@ -376,6 +595,7 @@ class TestStandardLibraryOnly(unittest.TestCase):
         """Executable, it would be offered on PATH as a command of its own."""
         path = os.path.join(BIN, "_gh_rest.py")
         self.assertFalse(os.stat(path).st_mode & (stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH))
+
 
 if __name__ == "__main__":
     unittest.main()

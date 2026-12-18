@@ -69,7 +69,7 @@ What it accepts, and what its errors mean:
 - An issue of another owner is refused: `403 Resource not accessible by integration`, from GitHub, not the proxy.
 - A 404 means `issue_id` names no issue; the usual cause is an issue number sent in its place.
 
-`link_gh_issues.py --related` writes these links; prefer it to hand-built requests.
+`gh_issue_link.py ISSUE --relates_to X` writes these links; prefer it to hand-built requests.
 
 ## What blocking links and sub-issues accept
 
@@ -78,7 +78,7 @@ What it accepts, and what its errors mean:
 - Both take an issue's database `id`, never its number; a number silently addresses the wrong issue, or none.
   Resolve every operand with `GET /repos/{owner}/{repo}/issues/{n}` (its `id`), and read the relationship back after any write built by hand.
 
-`link_gh_issues.py`, on the Bash tool's `PATH` with this plugin, resolves references to database ids before it writes and refuses to move a sub-issue to a new parent unless `--replace-parent` is given; prefer it to hand-built requests for these two families.
+`gh_issue_link.py`, on the Bash tool's `PATH` with this plugin, resolves references to database ids before it writes and refuses to move a sub-issue to a new parent unless `--replace-parent` is given; prefer it to hand-built requests for these two families.
 
 ## Moving an issue to another repository
 
@@ -87,7 +87,7 @@ After any move, rewrite bare `#123` references as `owner/repo#123`.
 
 ## This plugin's helpers in a session
 
-The three helpers on `PATH` (`link_gh_issues.py`, `update_gh_labels.sh` and `delete_gh_comment.sh`) and the read-back hook's `scripts/verify_github_write.py` check for the proxy with the test in "First, check that the proxy is present".
+The three helpers on `PATH` (`gh_issue_link.py`, `update_gh_labels.sh` and `delete_gh_comment.sh`) and the read-back hook's `scripts/verify_github_write.py` check for the proxy with the test in "First, check that the proxy is present".
 When it is present, they run without `GITHUB_TOKEN` and send no `Authorization` header; a token that is set is still sent, and the proxy replaces it.
 Outside a session the three helpers still require `GITHUB_TOKEN`, and `verify_github_write.py` reads unauthenticated without it.
 

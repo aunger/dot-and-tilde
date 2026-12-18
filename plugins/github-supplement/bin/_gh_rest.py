@@ -1,21 +1,27 @@
 """_gh_rest.py: the code github-supplement's helpers share.
 
-`link_gh_issues.py` imports this module from the directory it sits in: Python
-puts a script's own directory on `sys.path`, so the import works when the
-script runs by bare name from `PATH`. The module is not executable, so it is
-not a command.
+`gh_issue_link.py`, `gh_label.py` and `gh_comment.py` import this module from
+the directory they sit in: Python puts a script's own directory on `sys.path`,
+so the import works when a script runs by bare name from `PATH`. The module is
+not executable, so it is not a command.
 
 It holds the REST plumbing (`api`, with its one retry, its refusal of
-redirects, and its reading of a Claude Code session's proxy) and the issue
-reference parser. A module inside the plugin keeps the rule that no script
-imports from outside its plugin.
+redirects, and its reading of a Claude Code session's proxy), the issue and
+comment reference parsers, the lookup of the `origin` remote that a bare
+reference resolves against, and the builder of the `--NAME` / `--no-NAME` flag
+pairs the link and label helpers share. A module inside the plugin keeps the
+rule that no script imports from outside its plugin.
 
 Standard library only.
 """
 
+import argparse
+import dataclasses
 import json
 import os
 import re
+import subprocess
+import sys
 import time
 import urllib.error
 import urllib.parse
@@ -129,39 +135,151 @@ EXIT_FAILED = 1
 
 
 # ---------------------------------------------------------------------------
-# Issue references
+# Issue and comment references
 # ---------------------------------------------------------------------------
 
 
 # `owner/repo#123`, `#123`, `123`, or a github.com issue/PR URL. The host is
 # pinned because API_ROOT is: a GitLab or Enterprise URL parsed as a bare
 # owner/repo would be looked up on github.com, against a different issue.
+# The end is anchored, so `.../issues/5#event-1`, `.../issues/5?q` and
+# `.../issues/5/` are refused rather than read as #5; the one suffix allowed is
+# a conversation comment's `#issuecomment-NNN`, which only gh_comment.py takes.
 _REF_URL = re.compile(
     r"^https?://(?:www\.)?github\.com/(?P<owner>[^/\s]+)/(?P<repo>[^/\s]+)"
-    r"/(?:issues|pull)/(?P<number>\d+)"
+    r"/(?:issues|pull)/(?P<number>\d+)(?:#issuecomment-(?P<comment>\d+))?$"
 )
 # Neither group may hold a `/`: `a/b/c#1` is not `a` + `b/c`, it is unparseable.
 _REF_QUALIFIED = re.compile(r"^(?P<owner>[^/#\s]+)/(?P<repo>[^/#\s]+)#(?P<number>\d+)$")
 _REF_BARE = re.compile(r"^#?(?P<number>\d+)$")
+_COMMENT_BARE = re.compile(r"^(?P<comment>\d+)$")
+# A pull request review comment, the kind anchored to a line of the diff. It
+# lives under /pulls/comments/{id}, not /issues/comments/{id}, and no helper
+# here handles it.
+_REVIEW_COMMENT = re.compile(r"#discussion_r\d+$|/files#r\d+$|/pulls/comments/\d+")
 
 
-def parse_ref(ref: str, default_owner: str, default_repo: str) -> tuple[str, str, int]:
+def _default_repo(ref: str, default_owner: str | None, default_repo: str | None) -> tuple[str, str]:
+    """The repository a bare reference names: the one given, or else `origin`'s."""
+    if default_owner and default_repo:
+        return default_owner, default_repo
+    try:
+        return origin_repo()
+    except ValueError as error:
+        raise ValueError(
+            f"{ref!r} names no repository, and {error}; name it in full, as owner/repo#N "
+            "or a github.com URL"
+        ) from None
+
+
+def parse_ref(
+    ref: str, default_owner: str | None = None, default_repo: str | None = None
+) -> tuple[str, str, int]:
     """Resolve a user-written issue reference to (owner, repo, number).
 
-    A bare number inherits the subject's repository, which is what makes the
-    common same-repo call short.
+    A bare number inherits the default repository, which is what makes the
+    common same-repo call short. With no default given, it is the repository
+    the current directory's `origin` remote names.
     """
     ref = ref.strip()
-    for pattern in (_REF_URL, _REF_QUALIFIED):
-        match = pattern.match(ref)
-        if match:
-            return match["owner"], match["repo"], int(match["number"])
+    match = _REF_URL.match(ref)
+    if match and match["comment"]:
+        raise ValueError(
+            f"{ref!r} is a comment's URL, not an issue's; drop its #issuecomment-... suffix"
+        )
+    if not match:
+        match = _REF_QUALIFIED.match(ref)
+    if match:
+        return match["owner"], match["repo"], int(match["number"])
     match = _REF_BARE.match(ref)
     if match:
-        return default_owner, default_repo, int(match["number"])
+        return (*_default_repo(ref, default_owner, default_repo), int(match["number"]))
     raise ValueError(
         f"cannot parse issue reference {ref!r}; expected 123, #123, owner/repo#123, or an issue URL"
     )
+
+
+def parse_comment_ref(
+    ref: str, default_owner: str | None = None, default_repo: str | None = None
+) -> tuple[str, str, int]:
+    """Resolve a user-written issue comment reference to (owner, repo, comment id).
+
+    A comment is named by its id, which resolves like a bare issue number, or
+    by its URL, which ends `#issuecomment-NNN` on an issue or pull request.
+    """
+    ref = ref.strip()
+    if _REVIEW_COMMENT.search(ref):
+        raise ValueError(
+            f"{ref!r} is a pull request review comment, anchored to a line of the diff; "
+            "only issue and pull request conversation comments are handled here"
+        )
+    match = _REF_URL.match(ref)
+    if match and match["comment"]:
+        return match["owner"], match["repo"], int(match["comment"])
+    if match:
+        raise ValueError(
+            f"{ref!r} is an issue's URL, not a comment's; a comment's URL ends #issuecomment-NNN"
+        )
+    match = _COMMENT_BARE.match(ref)
+    if match:
+        return (*_default_repo(ref, default_owner, default_repo), int(match["comment"]))
+    raise ValueError(
+        f"cannot parse comment reference {ref!r}; expected a comment id or a comment's URL "
+        "(ending #issuecomment-NNN)"
+    )
+
+
+# The forms an `origin` on github.com takes. The last is a Claude Code cloud
+# session's git proxy, on the loopback interface, whose path ends
+# /git/OWNER/REPO. Any other remote is refused rather than guessed at: a
+# guessed repository can be the wrong one, and a write there reports success.
+_REMOTE_TAIL = r"(?P<owner>[^/:\s]+)/(?P<repo>[^/\s]+?)(?:\.git)?$"
+_REMOTE_URLS = (
+    re.compile(r"^https://(?:[^@/\s]+@)?github\.com/" + _REMOTE_TAIL),
+    re.compile(r"^git@github\.com:" + _REMOTE_TAIL),
+    re.compile(r"^ssh://git@github\.com/" + _REMOTE_TAIL),
+    re.compile(
+        r"^https?://(?:[^@/\s]+@)?(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?"
+        r"(?:/[^\s]*)?/git/" + _REMOTE_TAIL
+    ),
+)
+GIT_TIMEOUT_SECONDS = 15
+
+
+def repo_from_remote_url(url: str) -> tuple[str, str] | None:
+    """The (owner, repo) a github.com remote URL names, or None for any other URL."""
+    for pattern in _REMOTE_URLS:
+        match = pattern.match(url.strip())
+        if match:
+            return match["owner"], match["repo"]
+    return None
+
+
+def origin_repo(cwd: str | None = None) -> tuple[str, str]:
+    """The (owner, repo) of the `origin` remote of the repository at `cwd`.
+
+    Only `origin` is read, never another remote: in a fork's checkout that is
+    the fork, so an issue upstream has to be named in full. Raises ValueError,
+    saying why, when there is no such remote or it is not on github.com.
+    """
+    try:
+        result = subprocess.run(
+            ["git", "remote", "get-url", "origin"],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            timeout=GIT_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        raise ValueError(f"git could not be run to read the origin remote ({error})") from None
+    url = result.stdout.strip()
+    if result.returncode != 0 or not url:
+        raise ValueError("the current directory is not in a git repository with an origin remote")
+    found = repo_from_remote_url(url)
+    if found is None:
+        raise ValueError(f"the origin remote, {url}, is not a github.com repository")
+    return found
 
 
 # ---------------------------------------------------------------------------
@@ -367,3 +485,108 @@ def paged(path: str, token: str, missing_ok: bool = True) -> list:
             break
         page += 1
     return items
+
+
+# ---------------------------------------------------------------------------
+# Command lines
+# ---------------------------------------------------------------------------
+
+
+def token_from_env() -> str | None:
+    """GITHUB_TOKEN, or None after saying why a call cannot be made without it.
+
+    Outside a Claude Code session the token is required. In one, the proxy
+    supplies the credential, so an empty string is returned and `api` sends no
+    Authorization header.
+    """
+    token = os.environ.get("GITHUB_TOKEN", "")
+    if not token and not session_proxy_present():
+        print("Error: GITHUB_TOKEN env var is not set.", file=sys.stderr)
+        return None
+    return token
+
+
+@dataclasses.dataclass(frozen=True)
+class FlagOp:
+    """One flag as typed: a read, or the values to add or remove.
+
+    A flag with values adds them, and its `--no-` form removes them. The add
+    form with no values reads.
+    """
+
+    key: str
+    remove: bool
+    values: tuple[str, ...]
+
+    @property
+    def reads(self) -> bool:
+        return not self.remove and not self.values
+
+
+class _FlagOpAction(argparse.Action):
+    """Record a `FlagOp` in the order typed, across every flag sharing a dest.
+
+    `action="append"` would give one list per flag, recoverable only in the
+    order the flags were declared, not the order they were typed.
+    """
+
+    def __init__(self, option_strings, dest, key, remove, **kwargs):
+        super().__init__(option_strings, dest, **kwargs)
+        self.key = key
+        self.remove = remove
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if values is None:
+            values = []
+        elif isinstance(values, str):
+            values = [values]
+        ops = getattr(namespace, self.dest, None)
+        if ops is None:
+            ops = []
+            setattr(namespace, self.dest, ops)
+        ops.append(FlagOp(self.key, self.remove, tuple(values)))
+
+
+def spellings(name: str) -> list[str]:
+    """`name` as written, without its underscores, and with hyphens for them."""
+    found = [name]
+    for variant in (name.replace("_", ""), name.replace("_", "-")):
+        if variant not in found:
+            found.append(variant)
+    return found
+
+
+def add_flag_pair(
+    parser: argparse.ArgumentParser,
+    name: str,
+    alias: str,
+    *,
+    dest: str,
+    metavar: str,
+    add_help: str,
+    remove_help: str,
+    add_nargs: str = "*",
+    remove_nargs: str | int = "+",
+) -> None:
+    """Add `--NAME` and `--no-NAME`, which record `FlagOp`s keyed by `name` on `dest`.
+
+    `--NAME X...` adds, `--no-NAME X...` removes, and `--NAME` alone reads.
+    Each is also accepted under `alias`, and with `name`'s underscores omitted
+    or replaced by hyphens; the usage text shows `name` and `alias` only. The
+    parser has to be built with `allow_abbrev=False`, or every prefix of every
+    spelling would be accepted as well.
+    """
+    if parser.allow_abbrev:
+        raise ValueError("add_flag_pair needs a parser built with allow_abbrev=False")
+    shown = [name, alias]
+    hidden = [spelling for spelling in spellings(name) if spelling not in shown]
+    for remove, nargs, help_text in (
+        (False, add_nargs, add_help),
+        (True, remove_nargs, remove_help),
+    ):
+        prefix = "--no-" if remove else "--"
+        options = {"dest": dest, "action": _FlagOpAction, "key": name, "remove": remove}
+        options.update(nargs=nargs, metavar=metavar, default=None)
+        parser.add_argument(*(prefix + s for s in shown), help=help_text, **options)
+        if hidden:
+            parser.add_argument(*(prefix + s for s in hidden), help=argparse.SUPPRESS, **options)

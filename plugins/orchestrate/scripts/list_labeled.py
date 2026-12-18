@@ -58,7 +58,7 @@ Exit codes:
 Required environment variables:
     GITHUB_TOKEN   Token with read access to the repository's issues and PRs.
 
-Standard library only, like github-supplement's `link_gh_issues.py`.
+Standard library only, like github-supplement's `gh_issue_link.py`.
 """
 
 import json

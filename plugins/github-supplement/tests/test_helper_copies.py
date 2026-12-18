@@ -7,8 +7,8 @@ _after_https_scheme() and https_request(), and the orchestrate plugin's
 scripts/ci_monitor/ci_monitor.py carries a third _after_https_scheme(), so
 that nothing imports from outside its plugin. This test fails when any two
 copies stop being the same code, so a change to one, a fix to the https-only
-check above all, reaches the others. It reaches into orchestrate because both plugins live in this
-repository and its CI runs every plugin's tests.
+check above all, reaches the others. It reaches into orchestrate because both
+plugins live in this repository and its CI runs every plugin's tests.
 
 Docstrings are left out of the comparison: each copy's may say where it came
 from. The helpers are copies of aunger/vcs-automation's shared/, which this
@@ -18,8 +18,8 @@ at a commit of this repository it pins.
 
 The module and the hook script also share session_proxy_present(),
 refused_by_session_proxy() and session_refusal(), which decide and word what a
-Claude Code session's proxy changes about a refused call. Those are this plugin's own, with no copy in
-vcs-automation, and this test compares them too.
+Claude Code session's proxy changes about a refused call. Those are this
+plugin's own, with no copy in vcs-automation, and this test compares them too.
 """
 
 import ast
