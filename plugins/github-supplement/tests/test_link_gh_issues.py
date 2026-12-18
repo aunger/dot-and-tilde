@@ -1,52 +1,42 @@
 #!/usr/bin/env python3
 """Unit tests for link_gh_issues.py.
 
-No test here touches the network: `api` is replaced by a fake that records each
-call and answers from an in-memory model of the three link families. Under test
-are reference parsing, id resolution, the inversion of `--blocks` and
+No test here touches the network: `_gh_rest.api` is replaced by a fake that
+records each call and answers from an in-memory model of the three link
+families. Under test are id resolution, the inversion of `--blocks` and
 `--child-of` onto the other issue's endpoint, idempotence, the guards, and the
-reporting.
+reporting. The REST plumbing and the reference parser the script shares with
+the other helpers are tested in test_gh_rest.py.
 
 GitHub serves no write for the `blocking` direction, so an inversion bug would
 record a dependency backwards: right in the report, wrong in the sidebar.
 """
 
-import ast
 import contextlib
 import io
 import json
 import os
 import stat
-import sys
-import time
 import unittest
-import urllib.error
-import urllib.request
 from unittest.mock import patch
 
-BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin")
-sys.path.insert(0, BIN)
+from gh_rest_fakes import BIN, IN_SESSION, outside_session
+
+import _gh_rest as rest
 import link_gh_issues as lgi
 
 OWNER = "aunger"
 REPO = "gallery-button-for-pixel-camera"
-
-# The variables that mark a Claude Code session, whose proxy supplies the
-# credential. Every test runs outside a session unless it patches these in,
-# whatever session the tests themselves run in.
-SESSION_VARIABLES = ("CLAUDE_CODE_REMOTE", "HTTPS_PROXY", "https_proxy")
-IN_SESSION = {"CLAUDE_CODE_REMOTE": "true", "HTTPS_PROXY": "http://proxy.invalid:3128"}
-_outside_session = patch.dict(os.environ)
+_patcher = None
 
 
 def setUpModule():
-    _outside_session.start()
-    for name in SESSION_VARIABLES:
-        os.environ.pop(name, None)
+    global _patcher
+    _patcher = outside_session()
 
 
 def tearDownModule():
-    _outside_session.stop()
+    _patcher.stop()
 
 
 def issue_payload(number, id_=None, title=None, state="open", pull_request=False):
@@ -140,7 +130,7 @@ class FakeApi:
             if key[0] == "sub-issue" and key[1:] != holder and operand in ids
         ]
         if others and not body.get("replace_parent"):
-            raise lgi.ApiError(
+            raise rest.ApiError(
                 422,
                 "HTTP 422: An error occurred while adding the sub-issue to the parent issue. "
                 "Sub issue may only have one parent",
@@ -217,7 +207,7 @@ class FakeApi:
             return 200, [p for p in self.issues.values() if p["id"] in ids]
         if method == "POST":
             if body["issue_id"] in related_ids():
-                raise lgi.ApiError(
+                raise rest.ApiError(
                     422, "HTTP 422: Validation Failed (The relationship already exists.)"
                 )
             self.links.setdefault(("related",) + holder, set()).add(body["issue_id"])
@@ -256,7 +246,7 @@ class FakeApi:
 def run(argv, fake, token="t0ken"):
     """Run main() against the fake, returning (exit code, stdout, stderr)."""
     out, err = io.StringIO(), io.StringIO()
-    with patch.object(lgi, "api", fake), patch.dict(os.environ, {"GITHUB_TOKEN": token}):
+    with patch.object(rest, "api", fake), patch.dict(os.environ, {"GITHUB_TOKEN": token}):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = lgi.main(argv)
     return code, out.getvalue(), err.getvalue()
@@ -274,107 +264,6 @@ def three_issues():
     issues = two_issues()
     issues[(OWNER, REPO, 19)] = issue_payload(19, id_=1900, title="Other parent")
     return issues
-
-
-class FakeResponse:
-    """The context manager `_OPENER.open` returns, over a fixed body."""
-
-    def __init__(self, status, body=""):
-        self.status = status
-        self._body = body.encode()
-
-    def read(self):
-        return self._body
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
-
-class FakeOpener:
-    """A `_OPENER` stand-in that replays a script of answers and records the calls.
-
-    Patching this rather than `urllib.request.urlopen` is the point: a change
-    that went back to `urlopen` would follow the redirect these tests refuse.
-    """
-
-    def __init__(self, *answers):
-        self.answers = list(answers)
-        self.calls = []
-        self.requests = []
-
-    def open(self, request, timeout=None):
-        self.calls.append((request.get_method(), request.full_url))
-        self.requests.append(request)
-        answer = self.answers.pop(0)
-        if isinstance(answer, Exception):
-            raise answer
-        return answer
-
-
-def http_error(code, body="", headers=None):
-    """The HTTPError urllib raises for a non-2xx, built for the tests."""
-    return urllib.error.HTTPError(
-        f"{lgi.API_ROOT}/x",
-        code,
-        "",
-        headers if headers is not None else {},
-        io.BytesIO(body.encode()),
-    )
-
-
-# ---------------------------------------------------------------------------
-# Reference parsing
-# ---------------------------------------------------------------------------
-
-
-class TestParseRef(unittest.TestCase):
-    def test_bare_number_inherits_the_subject_repository(self):
-        self.assertEqual(lgi.parse_ref("123", OWNER, REPO), (OWNER, REPO, 123))
-
-    def test_hash_number_inherits_the_subject_repository(self):
-        self.assertEqual(lgi.parse_ref("#123", OWNER, REPO), (OWNER, REPO, 123))
-
-    def test_qualified_reference_overrides_the_repository(self):
-        self.assertEqual(lgi.parse_ref("octo/other#7", OWNER, REPO), ("octo", "other", 7))
-
-    def test_issue_url_is_accepted(self):
-        self.assertEqual(
-            lgi.parse_ref("https://github.com/octo/other/issues/7", OWNER, REPO),
-            ("octo", "other", 7),
-        )
-
-    def test_pull_request_url_is_accepted(self):
-        self.assertEqual(
-            lgi.parse_ref("https://github.com/octo/other/pull/9", OWNER, REPO),
-            ("octo", "other", 9),
-        )
-
-    def test_surrounding_whitespace_is_ignored(self):
-        self.assertEqual(lgi.parse_ref("  #8 ", OWNER, REPO), (OWNER, REPO, 8))
-
-    def test_unparseable_reference_is_rejected(self):
-        for ref in ("", "abc", "owner/repo", "#", "12a"):
-            with self.subTest(ref=ref):
-                with self.assertRaises(ValueError):
-                    lgi.parse_ref(ref, OWNER, REPO)
-
-    def test_a_repository_name_may_not_swallow_a_slash(self):
-        """`a/b/c#1` is not owner `a` and repo `b/c`; it addresses nothing."""
-        with self.assertRaises(ValueError):
-            lgi.parse_ref("a/b/c#1", OWNER, REPO)
-
-    def test_a_url_on_another_host_is_rejected(self):
-        """API_ROOT is github.com, so another host's #7 is a different issue."""
-        for ref in (
-            "https://gitlab.example.com/octo/other/issues/7",
-            "https://github.example.com/octo/other/issues/7",
-        ):
-            with self.subTest(ref=ref):
-                with self.assertRaises(ValueError):
-                    lgi.parse_ref(ref, OWNER, REPO)
 
 
 # ---------------------------------------------------------------------------
@@ -624,9 +513,9 @@ class TestGuards(unittest.TestCase):
         fake = FakeApi(
             two_issues(),
             errors={
-                ("POST", f"/repos/{OWNER}/{REPO}/issues/42/dependencies/blocked_by"): lgi.ApiError(
+                ("POST", f"/repos/{OWNER}/{REPO}/issues/42/dependencies/blocked_by"): rest.ApiError(
                     403,
-                    lgi._describe_failure(
+                    rest._describe_failure(
                         403, {"message": "Resource not accessible by integration"}, ""
                     ),
                 )
@@ -647,104 +536,18 @@ class TestGuards(unittest.TestCase):
 
 
 class TestSessionProxy(unittest.TestCase):
-    def test_the_proxy_is_present_only_with_both_variables(self):
-        cases = [
-            ({"CLAUDE_CODE_REMOTE": "true", "HTTPS_PROXY": "http://p:1"}, True),
-            ({"CLAUDE_CODE_REMOTE": "true", "https_proxy": "http://p:1"}, True),
-            ({"CLAUDE_CODE_REMOTE": "true", "HTTPS_PROXY": ""}, False),
-            ({"CLAUDE_CODE_REMOTE": "true"}, False),
-            ({"CLAUDE_CODE_REMOTE": "1", "HTTPS_PROXY": "http://p:1"}, False),
-            ({"HTTPS_PROXY": "http://p:1"}, False),
-        ]
-        for env, present in cases:
-            with self.subTest(env=env), patch.dict(os.environ, env):
-                self.assertIs(lgi.session_proxy_present(), present)
-
     def test_a_missing_token_is_not_an_error_in_a_session(self):
         for token_env in ({"GITHUB_TOKEN": ""}, {}):
             with self.subTest(token_env=token_env):
                 fake = FakeApi(two_issues())
                 out, err = io.StringIO(), io.StringIO()
-                with patch.object(lgi, "api", fake), patch.dict(os.environ, IN_SESSION):
+                with patch.object(rest, "api", fake), patch.dict(os.environ, IN_SESSION):
                     os.environ.pop("GITHUB_TOKEN", None)
                     os.environ.update(token_env)
                     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                         code = lgi.main(["add", OWNER, REPO, "42", "--blocked-by", "17"])
                 self.assertEqual(code, 0, err.getvalue())
                 self.assertIn("Linked:", out.getvalue())
-
-    def test_without_a_token_no_authorization_header_is_sent(self):
-        opener = FakeOpener(FakeResponse(200, '{"id": 1}'))
-        with patch.object(lgi, "_OPENER", opener), patch.dict(os.environ, IN_SESSION):
-            lgi.api("GET", "/repos/o/r/issues/1", "")
-        self.assertIsNone(opener.requests[0].get_header("Authorization"))
-
-    def test_a_token_is_still_sent_in_a_session(self):
-        opener = FakeOpener(FakeResponse(200, '{"id": 1}'))
-        with patch.object(lgi, "_OPENER", opener), patch.dict(os.environ, IN_SESSION):
-            lgi.api("GET", "/repos/o/r/issues/1", "t0ken")
-        self.assertEqual(opener.requests[0].get_header("Authorization"), "Bearer t0ken")
-
-
-PROXY_DOCS = "https://docs.anthropic.com/en/docs/claude-code"
-GITHUB_DOCS = "https://docs.github.com/rest"
-PROXY_REFUSED = "session's proxy refused the request, so no change to GITHUB_TOKEN helps"
-GITHUB_REFUSED = "GitHub refused the request with the credential the Claude Code session's proxy"
-SKILL = "github-supplement:github-api-in-session"
-
-
-class TestSessionRefusals(unittest.TestCase):
-    """A 401 or 403 in a session is not about GITHUB_TOKEN, and must not say it is."""
-
-    def describe(self, status, message, documentation_url, env=IN_SESSION):
-        payload = {"message": message, "documentation_url": documentation_url}
-        with patch.dict(os.environ, env):
-            return lgi._describe_failure(status, payload, "")
-
-    def test_a_proxy_refusal_says_no_token_change_helps(self):
-        for status in (401, 403):
-            with self.subTest(status=status):
-                line = self.describe(status, "sessions are bound to their repositories", PROXY_DOCS)
-                self.assertIn(PROXY_REFUSED, line)
-                self.assertNotIn("check that GITHUB_TOKEN", line)
-
-    def test_a_proxy_refusal_is_not_read_as_a_missing_link(self):
-        line = self.describe(403, "Resource not accessible by integration", PROXY_DOCS)
-        self.assertIn(PROXY_REFUSED, line)
-        self.assertNotIn("does not exist", line)
-
-    def test_a_github_refusal_names_the_proxy_credential_and_the_skill(self):
-        for status in (401, 403):
-            with self.subTest(status=status):
-                line = self.describe(status, "Bad credentials", GITHUB_DOCS)
-                self.assertIn(GITHUB_REFUSED, line)
-                self.assertIn(SKILL, line)
-                self.assertNotIn("set and valid", line)
-
-    def test_the_relationship_403_still_leads_with_the_missing_link(self):
-        line = self.describe(403, "Resource not accessible by integration", GITHUB_DOCS)
-        self.assertIn("does not exist", line)
-        self.assertIn("403 (not 404)", line)
-        self.assertIn(GITHUB_REFUSED, line)
-        self.assertLess(line.index("does not exist"), line.index(GITHUB_REFUSED))
-        self.assertNotIn("issues: write", line)
-        self.assertNotIn("token lacks permission", line)
-
-    def test_outside_a_session_the_token_wording_stays(self):
-        line = self.describe(401, "Bad credentials", PROXY_DOCS, env={})
-        self.assertIn("check that GITHUB_TOKEN is set and valid", line)
-        self.assertNotIn("proxy", line)
-        line = self.describe(403, "Resource not accessible by integration", GITHUB_DOCS, env={})
-        self.assertIn("issues: write", line)
-        self.assertNotIn("proxy", line)
-
-    def test_a_refusal_reaches_the_report_through_api(self):
-        body = json.dumps({"message": "Not permitted", "documentation_url": PROXY_DOCS})
-        opener = FakeOpener(http_error(403, body))
-        with patch.object(lgi, "_OPENER", opener), patch.dict(os.environ, IN_SESSION):
-            with self.assertRaises(lgi.ApiError) as caught:
-                lgi.api("POST", "/repos/o/r/issues/1/dependencies/blocked_by", "", {"issue_id": 2})
-        self.assertIn(PROXY_REFUSED, caught.exception.message)
 
 
 # ---------------------------------------------------------------------------
@@ -909,12 +712,6 @@ class TestWritesAreNotAssumed(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("no issue id", err)
 
-    def test_a_post_is_never_retried(self):
-        """A POST that reached GitHub and lost its response would come back a
-        duplicate, turning a link that was created into a reported failure."""
-        self.assertNotIn("POST", lgi.IDEMPOTENT_METHODS)
-        self.assertEqual(sorted(lgi.IDEMPOTENT_METHODS), ["DELETE", "GET"])
-
 
 class TestRelated(unittest.TestCase):
     """`--related`, through `.../relates_to`, which has no direction."""
@@ -999,7 +796,7 @@ class TestRelated(unittest.TestCase):
         issues = two_issues()
         issues[("octo", "other", 7)] = issue_payload(7, id_=700)
         payload = payload or {"message": "Resource not accessible by integration"}
-        error = lgi.ApiError(403, lgi._describe_failure(403, payload, ""), payload)
+        error = rest.ApiError(403, rest._describe_failure(403, payload, ""), payload)
         method_path = path or ("POST", self.RELATES_TO)
         fake = FakeApi(issues, errors={method_path: error})
         return run(["add", OWNER, REPO, "42", "--related", ref], fake)
@@ -1324,47 +1121,6 @@ class TestReportOrder(unittest.TestCase):
         self.assertLess(out.index("#17"), out.index("#19"))
 
 
-class TestRetryDelay(unittest.TestCase):
-    """Retrying on a flat delay while GitHub asks for longer earns the next 429."""
-
-    def test_retry_after_is_honored(self):
-        self.assertEqual(lgi._retry_delay({"Retry-After": "30"}), 30.0)
-
-    def test_a_missing_or_unparseable_header_falls_back_to_the_default(self):
-        for headers in ({}, None, {"Retry-After": "in a bit"}):
-            with self.subTest(headers=headers):
-                self.assertEqual(lgi._retry_delay(headers), lgi.RETRY_DELAY_SECONDS)
-
-    def test_a_shorter_retry_after_does_not_shorten_the_default(self):
-        self.assertEqual(lgi._retry_delay({"Retry-After": "0"}), lgi.RETRY_DELAY_SECONDS)
-
-    def test_a_wait_past_the_cap_declines_the_retry(self):
-        """Sleeping the cap and retrying anyway just earns the same refusal."""
-        self.assertIsNone(lgi._retry_delay({"Retry-After": "3600"}))
-
-    def test_a_primary_limit_reset_is_read_as_a_timestamp(self):
-        """A reset is absolute, so the wait is its distance from now."""
-        soon = str(int(time.time()) + 10)
-        delay = lgi._retry_delay({"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": soon})
-        self.assertIsNotNone(delay)
-        self.assertGreater(delay, lgi.RETRY_DELAY_SECONDS)
-        self.assertLessEqual(delay, 10.0)
-
-    def test_a_distant_reset_declines_the_retry(self):
-        far = str(int(time.time()) + 3600)
-        self.assertIsNone(
-            lgi._retry_delay({"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": far})
-        )
-
-    def test_a_reset_with_quota_left_is_not_a_wait(self):
-        """The reset rides on every response; only a spent quota makes it one."""
-        headers = {
-            "X-RateLimit-Remaining": "4999",
-            "X-RateLimit-Reset": str(int(time.time()) + 3600),
-        }
-        self.assertEqual(lgi._retry_delay(headers), lgi.RETRY_DELAY_SECONDS)
-
-
 class TestRedirect(unittest.TestCase):
     """urllib turns a redirected POST into a GET, so a write must refuse one."""
 
@@ -1373,7 +1129,7 @@ class TestRedirect(unittest.TestCase):
 
         def api(method, path, token, body=None):
             if method == "POST":
-                raise lgi.ApiError(301, lgi._describe_failure(301, {"message": "Moved"}, ""))
+                raise rest.ApiError(301, rest._describe_failure(301, {"message": "Moved"}, ""))
             if path.endswith("/issues/42"):
                 return 200, issue_payload(42, id_=4200)
             if path.endswith("/issues/17"):
@@ -1381,105 +1137,12 @@ class TestRedirect(unittest.TestCase):
             return 200, []
 
         out, err = io.StringIO(), io.StringIO()
-        with patch.object(lgi, "api", api), patch.dict(os.environ, {"GITHUB_TOKEN": "t"}):
+        with patch.object(rest, "api", api), patch.dict(os.environ, {"GITHUB_TOKEN": "t"}):
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 code = lgi.main(["add", OWNER, REPO, "42", "--blocked-by", "17"])
         self.assertEqual(code, 1)
         self.assertNotIn("Linked:", out.getvalue())
         self.assertIn("renamed", err.getvalue())
-
-    def test_the_opener_refuses_to_follow(self):
-        handler = lgi._NoRedirect()
-        self.assertIsNone(handler.redirect_request(None, None, 301, "", {}, "http://x/"))
-
-    def test_the_installed_handler_raises_rather_than_returning_the_redirect(self):
-        """Returning None from `redirect_request` has to end as an error.
-
-        The refusal is only worth anything if urllib turns it into an
-        HTTPError; were the 301 handed back instead, `api` would read it as a
-        response and a write would report success having written nothing.
-        """
-        self.assertTrue(any(isinstance(h, lgi._NoRedirect) for h in lgi._OPENER.handlers))
-        request = lgi.https_request(f"{lgi.API_ROOT}/repos/o/r/issues/1")
-        with self.assertRaises(urllib.error.HTTPError) as caught:
-            lgi._OPENER.error(
-                "http",
-                request,
-                io.BytesIO(b""),
-                301,
-                "Moved Permanently",
-                {"location": f"{lgi.API_ROOT}/repos/new/name/issues/1"},
-            )
-        self.assertEqual(caught.exception.code, 301)
-
-    def test_api_calls_through_the_opener_and_reports_the_rename(self):
-        """`urlopen` would follow the redirect; only `_OPENER` refuses it."""
-        opener = FakeOpener(http_error(301, '{"message": "Moved Permanently"}'))
-        with patch.object(lgi, "_OPENER", opener):
-            with self.assertRaises(lgi.ApiError) as caught:
-                lgi.api("POST", "/repos/o/r/issues/1/dependencies/blocked_by", "t", {"issue_id": 2})
-        self.assertEqual([method for method, _ in opener.calls], ["POST"])
-        self.assertEqual(caught.exception.status, 301)
-        self.assertIn("renamed", caught.exception.message)
-
-
-class TestRetryLoop(unittest.TestCase):
-    """What `api` does with the one retry a 5xx and a rate limit are worth."""
-
-    def test_a_500_carrying_a_distant_reset_is_still_retried(self):
-        """`X-RateLimit-Reset` is on every response, so it must not cancel this."""
-        headers = {
-            "X-RateLimit-Remaining": "4999",
-            "X-RateLimit-Reset": str(int(time.time()) + 3600),
-        }
-        opener = FakeOpener(http_error(500, "", headers), FakeResponse(200, '{"id": 1}'))
-        with patch.object(lgi, "_OPENER", opener), patch("time.sleep") as slept:
-            self.assertEqual(lgi.api("GET", "/repos/o/r/issues/1", "t"), (200, {"id": 1}))
-        self.assertEqual(len(opener.calls), 2)
-        self.assertEqual(slept.call_args[0][0], lgi.RETRY_DELAY_SECONDS)
-
-    def test_a_spent_quota_resetting_in_an_hour_is_not_slept_through(self):
-        headers = {
-            "X-RateLimit-Remaining": "0",
-            "X-RateLimit-Reset": str(int(time.time()) + 3600),
-        }
-        opener = FakeOpener(http_error(403, '{"message": "rate limit exceeded"}', headers))
-        with patch.object(lgi, "_OPENER", opener), patch("time.sleep") as slept:
-            with self.assertRaises(lgi.ApiError) as caught:
-                lgi.api("GET", "/repos/o/r/issues/1", "t")
-        self.assertEqual(caught.exception.status, 403)
-        self.assertEqual(len(opener.calls), 1)
-        slept.assert_not_called()
-
-
-class TestPagination(unittest.TestCase):
-    """`paged` walks pages, and a later page it cannot read is truncation."""
-
-    def _api(self, pages):
-        seen = []
-
-        def api(method, path, token, body=None):
-            page = int(path.split("&page=")[1])
-            seen.append(page)
-            return pages[page - 1] if page <= len(pages) else (200, [])
-
-        return api, seen
-
-    def test_every_page_is_walked_until_a_short_one(self):
-        full = [{"id": n} for n in range(100)]
-        api, seen = self._api([(200, full), (200, [{"id": 999}])])
-        with patch.object(lgi, "api", api):
-            items = lgi.paged("/p", "t")
-        self.assertEqual(len(items), 101)
-        self.assertEqual(seen, [1, 2])
-
-    def test_an_unreadable_later_page_raises_rather_than_truncating(self):
-        full = [{"id": n} for n in range(100)]
-        api, _ = self._api([(200, full), (404, None)])
-        with patch.object(lgi, "api", api):
-            with self.assertRaises(lgi.ApiError) as caught:
-                lgi.paged("/p", "t")
-        self.assertIn("page 2", caught.exception.message)
 
 
 class TestShowCounts(unittest.TestCase):
@@ -1498,7 +1161,7 @@ class TestShowCounts(unittest.TestCase):
             return 200, []
 
         out, err = io.StringIO(), io.StringIO()
-        with patch.object(lgi, "api", api), patch.dict(os.environ, {"GITHUB_TOKEN": "t"}):
+        with patch.object(rest, "api", api), patch.dict(os.environ, {"GITHUB_TOKEN": "t"}):
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 code = lgi.main(["show", OWNER, REPO, "42"])
         self.assertEqual(code, 0, err.getvalue())
@@ -1518,7 +1181,7 @@ class TestShowCounts(unittest.TestCase):
             return 200, []
 
         out, err = io.StringIO(), io.StringIO()
-        with patch.object(lgi, "api", api), patch.dict(os.environ, {"GITHUB_TOKEN": "t"}):
+        with patch.object(rest, "api", api), patch.dict(os.environ, {"GITHUB_TOKEN": "t"}):
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 code = lgi.main(["show", OWNER, REPO, "42"])
         self.assertEqual(code, 0, err.getvalue())
@@ -1526,19 +1189,6 @@ class TestShowCounts(unittest.TestCase):
         self.assertNotIn("Blocked by: none", out.getvalue())
         # The endpoints that really answered with nothing still say so.
         self.assertIn("Blocking: none", out.getvalue())
-
-
-class TestFailureLines(unittest.TestCase):
-    def test_a_response_with_no_body_does_not_render_the_status_twice(self):
-        line = lgi._describe_failure(404, None, "", fallback="the endpoint answered 404")
-        self.assertEqual(line, "HTTP 404: the endpoint answered 404")
-
-    def test_the_status_is_still_the_last_resort_when_no_fallback_is_given(self):
-        self.assertEqual(lgi._describe_failure(500, None, ""), "HTTP 500: HTTP 500")
-
-    def test_a_body_still_wins_over_the_fallback(self):
-        line = lgi._describe_failure(404, {"message": "Not Found"}, "", fallback="unused")
-        self.assertEqual(line, "HTTP 404: Not Found")
 
 
 class TestRelations(unittest.TestCase):
@@ -1570,7 +1220,7 @@ class TestRelations(unittest.TestCase):
         holder = lgi.Issue(OWNER, REPO, 42, 4200, "t", False)
         with self.assertRaises(KeyError):
             lgi.members_path("relatd", holder)
-        with patch.object(lgi, "api", FakeApi(two_issues())), self.assertRaises(ValueError):
+        with patch.object(rest, "api", FakeApi(two_issues())), self.assertRaises(ValueError):
             lgi.remove_link("relatd", holder, holder, "t")
 
     def test_script_is_executable(self):
@@ -1598,27 +1248,6 @@ class TestRelations(unittest.TestCase):
         """A non-raw docstring would eat the trailing backslashes, and the
         multi-line examples would then be uncopyable."""
         self.assertIn("<issue> \\\n", lgi.__doc__)
-
-
-class TestStandardLibraryOnly(unittest.TestCase):
-    """The docstring promises standard library only; nothing enforced it."""
-
-    ALLOWED_NON_STDLIB = frozenset()
-
-    def test_no_third_party_imports(self):
-        module_path = os.path.join(BIN, "link_gh_issues.py")
-        with open(module_path, encoding="utf-8") as handle:
-            source = handle.read()
-        names = set()
-        for node in ast.walk(ast.parse(source)):
-            if isinstance(node, ast.Import):
-                names.update(alias.name.split(".")[0] for alias in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-                names.add(node.module.split(".")[0])
-        third_party = {
-            name for name in names - self.ALLOWED_NON_STDLIB if name not in sys.stdlib_module_names
-        }
-        self.assertEqual(third_party, set())
 
 
 if __name__ == "__main__":

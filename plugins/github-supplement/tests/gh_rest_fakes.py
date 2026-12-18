@@ -1,0 +1,83 @@
+"""Fakes shared by the github-supplement helpers' tests.
+
+Not a test module itself: the per-directory test discovery puts this directory
+on `sys.path`, so each test module imports these by bare name.
+"""
+
+import io
+import os
+import sys
+import urllib.error
+from unittest.mock import patch
+
+BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin")
+sys.path.insert(0, BIN)
+import _gh_rest as rest  # noqa: E402
+
+# The variables that mark a Claude Code session, whose proxy supplies the
+# credential. Every test runs outside a session unless it patches these in,
+# whatever session the tests themselves run in.
+SESSION_VARIABLES = ("CLAUDE_CODE_REMOTE", "HTTPS_PROXY", "https_proxy")
+IN_SESSION = {"CLAUDE_CODE_REMOTE": "true", "HTTPS_PROXY": "http://proxy.invalid:3128"}
+
+
+def outside_session():
+    """Start, and return, a patch that clears the session variables.
+
+    A test module calls this from `setUpModule` and stops the patch it returns
+    in `tearDownModule`.
+    """
+    patcher = patch.dict(os.environ)
+    patcher.start()
+    for name in SESSION_VARIABLES:
+        os.environ.pop(name, None)
+    return patcher
+
+
+class FakeResponse:
+    """The context manager `_OPENER.open` returns, over a fixed body."""
+
+    def __init__(self, status, body=""):
+        self.status = status
+        self._body = body.encode()
+
+    def read(self):
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+class FakeOpener:
+    """A `_OPENER` stand-in that replays a script of answers and records the calls.
+
+    Patching this rather than `urllib.request.urlopen` is the point: a change
+    that went back to `urlopen` would follow the redirect these tests refuse.
+    """
+
+    def __init__(self, *answers):
+        self.answers = list(answers)
+        self.calls = []
+        self.requests = []
+
+    def open(self, request, timeout=None):
+        self.calls.append((request.get_method(), request.full_url))
+        self.requests.append(request)
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+def http_error(code, body="", headers=None):
+    """The HTTPError urllib raises for a non-2xx, built for the tests."""
+    return urllib.error.HTTPError(
+        f"{rest.API_ROOT}/x",
+        code,
+        "",
+        headers if headers is not None else {},
+        io.BytesIO(body.encode()),
+    )

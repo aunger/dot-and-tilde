@@ -83,9 +83,9 @@ API_ROOT = "https://api.github.com"
 
 # The three helpers below, and BYLINE_RE and strip_bylines() after them, are
 # copies of code in aunger/vcs-automation's shared/ (github_headers.py,
-# https_only.py and session_bylines.py).  The plugin stays a set of single files
-# with no imports from outside it.  tests/test_helper_copies.py checks the three
-# helpers against bin/link_gh_issues.py's copies.  vcs-automation's
+# https_only.py and session_bylines.py).  The plugin imports nothing from
+# outside it.  tests/test_helper_copies.py checks the three
+# helpers against bin/_gh_rest.py's copies.  vcs-automation's
 # shared/test_plugin_copies.py checks all five against its own, at a commit of
 # this repository it pins, so a change is made here first and lands there with
 # a bump of that pin.  BYLINE_RE must keep matching the bylines vcs-automation's
@@ -633,7 +633,7 @@ def locate(tool_name: str, tool_input: dict, tool_response: object) -> Target:
 # ---------------------------------------------------------------------------
 
 
-# The three functions below are copies of bin/link_gh_issues.py's, which
+# The three functions below are copies of bin/_gh_rest.py's, which
 # tests/test_helper_copies.py checks them against.
 
 
