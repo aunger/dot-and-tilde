@@ -429,15 +429,24 @@ class TestSessionRefusals(unittest.TestCase):
                 self.assertIn(GITHUB_REFUSED, inside)
 
     def test_a_rate_limit_403_is_a_wait_not_a_permission_or_a_missing_link(self):
-        """GitHub answers 403 for both kinds of rate limit, on every path."""
+        """GitHub answers 403 for both kinds of rate limit, on every path.
+
+        Through `api`, which decides what is a rate limit; a POST, so that the
+        one refusal is what is reported.
+        """
         for message in (
             "API rate limit exceeded for user ID 1.",
             "You have exceeded a secondary rate limit. Please wait a few minutes.",
         ):
+            body = json.dumps({"message": message, "documentation_url": GITHUB_DOCS})
             for path in (RELATIONSHIP, *NOT_RELATIONSHIPS):
                 for env in ({}, IN_SESSION):
                     with self.subTest(message=message, path=path, in_session=bool(env)):
-                        line = self.describe(403, message, GITHUB_DOCS, env=env, path=path)
+                        opener = FakeOpener(http_error(403, body))
+                        with patch.object(rest, "_OPENER", opener), patch.dict(os.environ, env):
+                            with self.assertRaises(rest.ApiError) as caught:
+                                rest.api("POST", path, "t")
+                        line = caught.exception.message
                         self.assertIn("rate-limiting", line)
                         self.assertIn("not a permission problem", line)
                         self.assertNotIn("lacks permission", line)
@@ -446,9 +455,16 @@ class TestSessionRefusals(unittest.TestCase):
                         self.assertNotIn(GITHUB_REFUSED, line)
 
     def test_a_proxy_refusal_mentioning_a_rate_limit_stays_a_proxy_refusal(self):
-        line = self.describe(403, "rate limit on this session", PROXY_DOCS)
-        self.assertIn(PROXY_REFUSED, line)
-        self.assertNotIn("rate-limiting", line)
+        """Neither described as GitHub's limit nor retried as one."""
+        body = json.dumps({"message": "rate limit on this session", "documentation_url": PROXY_DOCS})
+        opener = FakeOpener(http_error(403, body))
+        with patch.object(rest, "_OPENER", opener), patch.dict(os.environ, IN_SESSION):
+            with patch("time.sleep") as slept, self.assertRaises(rest.ApiError) as caught:
+                rest.api("GET", "/repos/o/r/issues/1", "")
+        self.assertIn(PROXY_REFUSED, caught.exception.message)
+        self.assertNotIn("rate-limiting", caught.exception.message)
+        self.assertEqual(len(opener.calls), 1)
+        slept.assert_not_called()
 
     def test_api_passes_its_path_to_the_wording(self):
         body = json.dumps({"message": "Resource not accessible by integration"})
@@ -609,6 +625,19 @@ class TestRetryLoop(unittest.TestCase):
         self.assertEqual(len(opener.calls), 2)
         self.assertIn("rate-limiting", caught.exception.message)
         self.assertNotIn("lacks permission", caught.exception.message)
+
+    def test_a_rate_limit_named_only_in_the_message_is_retried_and_reported_as_one(self):
+        """The retry and the wording come from one verdict, so they cannot disagree."""
+        body = '{"message": "API rate limit exceeded for user ID 1."}'
+        opener = FakeOpener(http_error(403, body), FakeResponse(200, '{"id": 1}'))
+        with patch.object(rest, "_OPENER", opener), patch("time.sleep"):
+            self.assertEqual(rest.api("GET", "/repos/o/r/issues/1", "t"), (200, {"id": 1}))
+        self.assertEqual(len(opener.calls), 2)
+        opener = FakeOpener(http_error(403, body), http_error(403, body))
+        with patch.object(rest, "_OPENER", opener), patch("time.sleep"):
+            with self.assertRaises(rest.ApiError) as caught:
+                rest.api("GET", "/repos/o/r/issues/1", "t")
+        self.assertIn("rate-limiting", caught.exception.message)
 
     def test_a_429_after_its_retry_is_reported_as_a_rate_limit(self):
         opener = FakeOpener(http_error(429, ""), http_error(429, ""))

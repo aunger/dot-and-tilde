@@ -118,7 +118,7 @@ _OPENER = urllib.request.build_opener(_NoRedirect)
 
 REQUEST_TIMEOUT_SECONDS = 15
 
-# A 5xx or a secondary rate limit is worth one retry; a 4xx is a decision and
+# A 5xx or a rate limit is worth one retry; a 4xx is a decision and
 # is reported as-is. Only idempotent methods retry: a POST that reached GitHub
 # and lost its response would be refused as a duplicate on the second attempt,
 # reporting a link that was in fact created as a failure.
@@ -308,6 +308,21 @@ def _quota_spent(headers: object) -> bool:
     return _header(headers, "X-RateLimit-Remaining") == "0"
 
 
+def _rate_limited(status: int, headers: object, payload: object, raw: str) -> bool:
+    """Whether a refusal is GitHub's rate limit, which decides both the retry and the wording.
+
+    GitHub answers 429, or 403 for either kind of limit: a spent quota says so
+    in its headers, and a secondary limit, which leaves the quota alone, only
+    in its message. A refusal by a session's proxy is not GitHub's limit,
+    whatever its message says.
+    """
+    if status == 429:
+        return True
+    if status != 403 or refused_by_session_proxy(payload):
+        return False
+    return _quota_spent(headers) or "rate limit" in raw.lower()
+
+
 def _retry_delay(headers: object) -> float | None:
     """How long to wait before the one retry, or None to report instead.
 
@@ -360,9 +375,9 @@ def _describe_failure(
     that does not exist. On a label or a comment the same 403 is a refused
     permission, and saying otherwise would send the reader to the wrong cause.
 
-    `rate_limited` is api()'s reading of the headers. GitHub answers 403 for
-    both kinds of rate limit, so a 403 that is one, by those headers or by its
-    own message, is explained as a wait rather than as a missing permission.
+    `rate_limited` is `_rate_limited`'s verdict, the one api() also retries
+    on: such a refusal is explained as a wait rather than as a missing
+    permission.
     """
     message = ""
     if isinstance(payload, dict):
@@ -384,9 +399,6 @@ def _describe_failure(
     # In a Claude Code session the proxy, not GITHUB_TOKEN, supplied the
     # credential, so a refusal there must not send the reader to the token.
     in_session = status in (401, 403) and session_proxy_present()
-    rate_limited = status == 429 or (
-        status == 403 and (rate_limited or "rate limit" in message.lower())
-    )
     if in_session and refused_by_session_proxy(payload):
         message += f"--{session_refusal(payload)}."
     elif rate_limited:
@@ -468,9 +480,7 @@ def api(method: str, path: str, token: str, body: dict | None = None) -> tuple[i
                 payload = json.loads(raw) if raw.strip() else None
             except json.JSONDecodeError:
                 payload = None
-            rate_limited = error.code == 403 and (
-                "secondary rate limit" in raw.lower() or _quota_spent(error.headers)
-            )
+            rate_limited = _rate_limited(error.code, error.headers, payload, raw)
             if (error.code in RETRYABLE_STATUSES or rate_limited) and attempt < attempts - 1:
                 delay = _retry_delay(error.headers)
                 if delay is not None:
