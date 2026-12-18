@@ -15,7 +15,15 @@ import stat
 import unittest
 from unittest.mock import patch
 
-from gh_rest_fakes import BIN, IN_SESSION, FakeOpener, http_error, outside_session
+from gh_rest_fakes import (  # noqa: F401 (setUpModule is found by unittest)
+    BIN,
+    IN_SESSION,
+    FakeOpener,
+    http_error,
+    run_main,
+    setUpModule,
+)
+from gh_rest_fakes import refused as refused_by
 
 import _gh_rest as rest
 import gh_label
@@ -24,16 +32,6 @@ OWNER = "aunger"
 REPO = "dot-and-tilde"
 ISSUE = f"{OWNER}/{REPO}#7"
 BASE = f"/repos/{OWNER}/{REPO}/issues/7"
-_patcher = None
-
-
-def setUpModule():
-    global _patcher
-    _patcher = outside_session()
-
-
-def tearDownModule():
-    _patcher.stop()
 
 
 class FakeApi:
@@ -62,25 +60,11 @@ class FakeApi:
 
 
 def run(argv, fake, token="t0ken", env=None):
-    """Run main() against the fake, returning (exit code, stdout, stderr)."""
-    out, err = io.StringIO(), io.StringIO()
-    variables = {"GITHUB_TOKEN": token, **(env or {})}
-    with patch.object(rest, "api", fake), patch.dict(os.environ, variables):
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = gh_label.main(argv)
-    return code, out.getvalue(), err.getvalue()
+    return run_main(gh_label.main, argv, fake, token, env)
 
 
 def refused(test, argv):
-    """Run a command line argparse refuses; assert exit 2 and no call."""
-    fake = FakeApi()
-    err = io.StringIO()
-    with patch.object(rest, "api", fake), contextlib.redirect_stderr(err):
-        with test.assertRaises(SystemExit) as caught:
-            gh_label.main(argv)
-    test.assertEqual(caught.exception.code, 2)
-    test.assertEqual(fake.calls, [])
-    return err.getvalue()
+    return refused_by(test, gh_label.main, FakeApi(), argv)
 
 
 class TestRemove(unittest.TestCase):

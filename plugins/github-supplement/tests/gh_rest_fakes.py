@@ -4,9 +4,11 @@ Not a test module itself: the per-directory test discovery puts this directory
 on `sys.path`, so each test module imports these by bare name.
 """
 
+import contextlib
 import io
 import os
 import sys
+import unittest
 import urllib.error
 from unittest.mock import patch
 
@@ -22,16 +24,38 @@ IN_SESSION = {"CLAUDE_CODE_REMOTE": "true", "HTTPS_PROXY": "http://proxy.invalid
 
 
 def outside_session():
-    """Start, and return, a patch that clears the session variables.
-
-    A test module calls this from `setUpModule` and stops the patch it returns
-    in `tearDownModule`.
-    """
+    """Start, and return, a patch that clears the session variables."""
     patcher = patch.dict(os.environ)
     patcher.start()
     for name in SESSION_VARIABLES:
         os.environ.pop(name, None)
     return patcher
+
+
+def setUpModule():
+    """Run a test module outside a session; each test module imports this by name."""
+    unittest.addModuleCleanup(outside_session().stop)
+
+
+def run_main(main, argv, fake, token="t0ken", env=None):
+    """Run a helper's main() with `fake` as `api`, returning (exit code, stdout, stderr)."""
+    out, err = io.StringIO(), io.StringIO()
+    variables = {"GITHUB_TOKEN": token, **(env or {})}
+    with patch.object(rest, "api", fake), patch.dict(os.environ, variables):
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = main(argv)
+    return code, out.getvalue(), err.getvalue()
+
+
+def refused(test, main, fake, argv):
+    """Run a command line argparse refuses; assert exit 2 and no call, and return stderr."""
+    err = io.StringIO()
+    with patch.object(rest, "api", fake), contextlib.redirect_stderr(err):
+        with test.assertRaises(SystemExit) as caught:
+            main(list(argv))
+    test.assertEqual(caught.exception.code, 2)
+    test.assertEqual(fake.calls, [])
+    return err.getvalue()
 
 
 class FakeResponse:

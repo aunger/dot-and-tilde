@@ -19,22 +19,19 @@ import unittest
 import urllib.error
 from unittest.mock import patch
 
-from gh_rest_fakes import BIN, IN_SESSION, FakeOpener, FakeResponse, http_error, outside_session
+from gh_rest_fakes import (  # noqa: F401 (setUpModule is found by unittest)
+    BIN,
+    IN_SESSION,
+    FakeOpener,
+    FakeResponse,
+    http_error,
+    setUpModule,
+)
 
 import _gh_rest as rest
 
 OWNER = "aunger"
 REPO = "gallery-button-for-pixel-camera"
-_patcher = None
-
-
-def setUpModule():
-    global _patcher
-    _patcher = outside_session()
-
-
-def tearDownModule():
-    _patcher.stop()
 
 
 # ---------------------------------------------------------------------------

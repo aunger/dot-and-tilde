@@ -20,23 +20,14 @@ import stat
 import unittest
 from unittest.mock import patch
 
-from gh_rest_fakes import BIN, IN_SESSION, outside_session
+from gh_rest_fakes import BIN, IN_SESSION, run_main, setUpModule  # noqa: F401
+from gh_rest_fakes import refused as refused_by
 
 import _gh_rest as rest
 import gh_issue_link as gil
 
 OWNER = "aunger"
 REPO = "gallery-button-for-pixel-camera"
-_patcher = None
-
-
-def setUpModule():
-    global _patcher
-    _patcher = outside_session()
-
-
-def tearDownModule():
-    _patcher.stop()
 
 
 def issue_payload(number, id_=None, title=None, state="open", pull_request=False):
@@ -249,12 +240,7 @@ def slug(number):
 
 
 def run(argv, fake, token="t0ken"):
-    """Run main() against the fake, returning (exit code, stdout, stderr)."""
-    out, err = io.StringIO(), io.StringIO()
-    with patch.object(rest, "api", fake), patch.dict(os.environ, {"GITHUB_TOKEN": token}):
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = gil.main(argv)
-    return code, out.getvalue(), err.getvalue()
+    return run_main(gil.main, argv, fake, token)
 
 
 def two_issues():
@@ -1255,15 +1241,7 @@ class TestCommandLine(unittest.TestCase):
         return gil.build_parser().parse_args(list(argv))
 
     def refused(self, *argv):
-        """Run main() on a command line argparse should refuse; return its stderr."""
-        fake = FakeApi(two_issues())
-        err = io.StringIO()
-        with patch.object(rest, "api", fake), contextlib.redirect_stderr(err):
-            with self.assertRaises(SystemExit) as caught:
-                gil.main(list(argv))
-        self.assertEqual(caught.exception.code, 2)
-        self.assertEqual(fake.calls, [])
-        return err.getvalue()
+        return refused_by(self, gil.main, FakeApi(two_issues()), argv)
 
     def test_every_spelling_of_every_relation_is_accepted(self):
         for relation in gil.RELATIONS:

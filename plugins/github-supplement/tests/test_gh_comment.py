@@ -15,13 +15,15 @@ import stat
 import unittest
 from unittest.mock import patch
 
-from gh_rest_fakes import (
+from gh_rest_fakes import (  # noqa: F401 (setUpModule is found by unittest)
     BIN,
     IN_SESSION,
     FakeOpener,
     FakeResponse,
     http_error,
-    outside_session,
+    refused,
+    run_main,
+    setUpModule,
 )
 
 import _gh_rest as rest
@@ -39,16 +41,6 @@ COMMENT = {
     "user": {"login": "octocat"},
     "created_at": "2026-12-18T00:00:00Z",
 }
-_patcher = None
-
-
-def setUpModule():
-    global _patcher
-    _patcher = outside_session()
-
-
-def tearDownModule():
-    _patcher.stop()
 
 
 class FakeApi:
@@ -69,13 +61,7 @@ class FakeApi:
 
 
 def run(argv, fake, token="t0ken", env=None):
-    """Run main() against the fake, returning (exit code, stdout, stderr)."""
-    out, err = io.StringIO(), io.StringIO()
-    variables = {"GITHUB_TOKEN": token, **(env or {})}
-    with patch.object(rest, "api", fake), patch.dict(os.environ, variables):
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = gh_comment.main(argv)
-    return code, out.getvalue(), err.getvalue()
+    return run_main(gh_comment.main, argv, fake, token, env)
 
 
 class TestRead(unittest.TestCase):
@@ -155,13 +141,7 @@ class TestDelete(unittest.TestCase):
         self.assertIn(f"Would delete comment 123 on {OWNER}/{REPO}#45, by octocat", out)
 
     def test_json_is_refused_with_delete(self):
-        fake = FakeApi()
-        err = io.StringIO()
-        with patch.object(rest, "api", fake), contextlib.redirect_stderr(err):
-            with self.assertRaises(SystemExit) as caught:
-                gh_comment.main([URL, "--delete", "--json"])
-        self.assertEqual(caught.exception.code, 2)
-        self.assertEqual(fake.calls, [])
+        refused(self, gh_comment.main, FakeApi(), [URL, "--delete", "--json"])
 
 
 class TestReferences(unittest.TestCase):
