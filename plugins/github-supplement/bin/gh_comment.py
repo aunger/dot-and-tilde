@@ -20,8 +20,11 @@ Usage
     gh_comment.py COMMENT [--delete] [--dry-run] [--json]
 
 With no flags it reads the comment, so that the default action never deletes.
-`--delete` deletes it; with `--dry-run` as well, it reads the comment and says
-what would be deleted. `--json` prints the comment as GitHub returned it; it
+`--delete` reads it, then deletes it; with `--dry-run` as well, it reads the
+comment and says what would be deleted. A comment the read finds is reported
+deleted even if the DELETE answers 404, since it is gone either way: the one
+retry of a DELETE whose response was lost answers 404 for a comment the first
+attempt deleted. `--json` prints the comment as GitHub returned it; it
 applies only to a read.
 
 COMMENT is a comment id, or a comment's URL, which ends `#issuecomment-NNN` on
@@ -37,7 +40,7 @@ Example (bin/ is on the Bash tool's PATH, so the script runs by bare name):
         --delete
 
 Exit codes:
-    0   the comment was read, or deleted
+    0   the comment was read, or is gone
     1   it was not (the failure is reported on stderr)
     2   the command line could not be parsed
 
@@ -129,17 +132,20 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_FAILED
 
     try:
-        if args.delete and not args.dry_run:
+        # Read first, delete second. The read is what tells a wrong id or
+        # repository, which fails, from a comment the DELETE finds gone, which
+        # has reached the goal: `api` retries a DELETE whose response was lost,
+        # and the retry answers 404 for the comment the first attempt deleted.
+        payload = read_comment(owner, repo, comment_id, token)
+        described = f"comment {comment_id} on {describe(payload, owner, repo)}"
+        if args.delete and args.dry_run:
+            print(f"Would delete {described}.")
+            return EXIT_OK
+        if args.delete:
             path = f"/repos/{owner}/{repo}/issues/comments/{comment_id}"
             status, _ = rest.api("DELETE", path, token)
-            if status == 404:
-                raise not_found(owner, repo, comment_id)
-            print(f"Deleted comment {comment_id} from {owner}/{repo}.")
-            return EXIT_OK
-
-        payload = read_comment(owner, repo, comment_id, token)
-        if args.delete:
-            print(f"Would delete comment {comment_id} on {describe(payload, owner, repo)}.")
+            gone = " (it was already gone when the delete answered)" if status == 404 else ""
+            print(f"Deleted {described}{gone}.")
             return EXIT_OK
         if args.json:
             print(json.dumps(payload, indent=2))

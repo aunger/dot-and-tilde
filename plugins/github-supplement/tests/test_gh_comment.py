@@ -15,7 +15,14 @@ import stat
 import unittest
 from unittest.mock import patch
 
-from gh_rest_fakes import BIN, IN_SESSION, outside_session
+from gh_rest_fakes import (
+    BIN,
+    IN_SESSION,
+    FakeOpener,
+    FakeResponse,
+    http_error,
+    outside_session,
+)
 
 import _gh_rest as rest
 import gh_comment
@@ -94,19 +101,45 @@ class TestRead(unittest.TestCase):
 
 
 class TestDelete(unittest.TestCase):
-    def test_delete_deletes_the_comment(self):
+    def test_delete_reads_the_comment_then_deletes_it(self):
         fake = FakeApi()
         code, out, err = run([URL, "--delete"], fake)
         self.assertEqual(code, 0, err)
-        self.assertEqual(fake.calls, [("DELETE", PATH)])
-        self.assertIn(f"Deleted comment 123 from {OWNER}/{REPO}.", out)
+        self.assertEqual(fake.calls, [("GET", PATH), ("DELETE", PATH)])
+        self.assertIn(f"Deleted comment 123 on {OWNER}/{REPO}#45, by octocat", out)
+        self.assertNotIn("already gone", out)
 
-    def test_a_404_on_delete_is_a_failure(self):
-        fake = FakeApi(answers={("DELETE", PATH): (404, {"message": "Not Found"})})
+    def test_a_comment_the_read_cannot_find_is_a_failure_and_not_deleted(self):
+        """A wrong id or repository fails, rather than passing for a delete."""
+        fake = FakeApi(answers={("GET", PATH): (404, {"message": "Not Found"})})
         code, out, err = run([URL, "--delete"], fake)
         self.assertEqual(code, 1)
         self.assertNotIn("Deleted", out)
         self.assertIn("not found", err)
+        self.assertEqual(fake.calls, [("GET", PATH)])
+
+    def test_a_404_on_the_delete_after_the_read_found_it_is_success(self):
+        """The comment existed a moment ago and is gone now: the goal state."""
+        fake = FakeApi(answers={("DELETE", PATH): (404, {"message": "Not Found"})})
+        code, out, err = run([URL, "--delete"], fake)
+        self.assertEqual(code, 0, err)
+        self.assertIn("Deleted comment 123", out)
+        self.assertIn("already gone", out)
+
+    def test_a_retried_delete_whose_first_response_was_lost_is_success(self):
+        """`api` retries a DELETE once after a 502; the comment the first
+        attempt deleted then answers 404, which must not read as a failure."""
+        opener = FakeOpener(
+            FakeResponse(200, json.dumps(COMMENT)), http_error(502), http_error(404, "{}")
+        )
+        out, err = io.StringIO(), io.StringIO()
+        with patch.object(rest, "_OPENER", opener), patch("time.sleep"):
+            with patch.dict(os.environ, {"GITHUB_TOKEN": "t"}):
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    code = gh_comment.main([URL, "--delete"])
+        self.assertEqual(code, 0, err.getvalue())
+        self.assertEqual([method for method, _ in opener.calls], ["GET", "DELETE", "DELETE"])
+        self.assertIn("Deleted comment 123", out.getvalue())
 
     def test_a_refused_delete_is_reported(self):
         fake = FakeApi(answers={("DELETE", PATH): rest.ApiError(403, "HTTP 403: Forbidden")})
@@ -137,7 +170,13 @@ class TestReferences(unittest.TestCase):
         url = "https://github.com/octo/other/pull/9#issuecomment-77"
         code, _, err = run([url, "--delete"], fake)
         self.assertEqual(code, 0, err)
-        self.assertEqual(fake.calls, [("DELETE", "/repos/octo/other/issues/comments/77")])
+        self.assertEqual(
+            fake.calls,
+            [
+                ("GET", "/repos/octo/other/issues/comments/77"),
+                ("DELETE", "/repos/octo/other/issues/comments/77"),
+            ],
+        )
 
     def test_a_bare_id_resolves_against_the_origin_remote(self):
         fake = FakeApi()
