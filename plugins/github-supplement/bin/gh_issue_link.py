@@ -161,6 +161,11 @@ class Issue:
     def slug(self) -> str:
         return f"{self.owner}/{self.repo}#{self.number}"
 
+    @property
+    def path(self) -> str:
+        """The issue's REST path, which every link endpoint extends."""
+        return f"/repos/{self.owner}/{self.repo}/issues/{self.number}"
+
 
 def get_issue(owner: str, repo: str, number: int, token: str) -> Issue:
     """Look up one issue, mainly to learn the database id the writes need."""
@@ -209,10 +214,6 @@ class Relation:
     # Whether the relation holds one issue (`parent`) rather than a list.
     single: bool = False
 
-    @property
-    def flag(self) -> str:
-        return f"--{self.name}"
-
 
 RELATIONS = (
     Relation("blocked_by", "bby", "dependency", False, "is blocked by", "dependencies/blocked_by"),
@@ -225,21 +226,15 @@ RELATIONS = (
 
 RELATION_BY_NAME = {relation.name: relation for relation in RELATIONS}
 
-# Every relation flag records onto this one argparse destination, so the
-# operations run in the order typed.
-OPS_DEST = "ops"
+# Each family is written through the endpoint its non-inverted relation is read
+# from, so that relation's `read_path` lists what is already linked.
+WRITTEN_RELATION = {relation.family: relation for relation in RELATIONS if not relation.inverted}
 
 
 def members_path(family: str, holder: Issue) -> str:
     """The endpoint listing what is already linked to `holder` in `family`."""
-    base = f"/repos/{holder.owner}/{holder.repo}/issues/{holder.number}"
     # No default: a family missing here should fail, not reach another endpoint.
-    tail = {
-        "dependency": "dependencies/blocked_by",
-        "sub-issue": "sub_issues",
-        "related": "relates_to",
-    }[family]
-    return f"{base}/{tail}"
+    return f"{holder.path}/{WRITTEN_RELATION[family].read_path}"
 
 
 def parent_of(issue: Issue, token: str) -> tuple[int, str] | None:
@@ -267,7 +262,7 @@ def parent_of(issue: Issue, token: str) -> tuple[int, str] | None:
     about to displace, and re-fetching the issue to learn its number would be a
     second call for something this payload already holds.
     """
-    path = f"/repos/{issue.owner}/{issue.repo}/issues/{issue.number}/parent"
+    path = f"{issue.path}/parent"
     status, payload = rest.api("GET", path, token)
     if status == 404:
         return None
@@ -339,7 +334,7 @@ def remove_link(family: str, holder: Issue, other: Issue, token: str) -> None:
     `issue_id` names no issue, leaving the link in place
     (aunger/dot-and-tilde#104), so there a 404 is a failure.
     """
-    base = f"/repos/{holder.owner}/{holder.repo}/issues/{holder.number}"
+    base = holder.path
     if family == "sub-issue":
         rest.api("DELETE", f"{base}/sub_issue", token, {"sub_issue_id": other.id})
         return
@@ -381,7 +376,7 @@ def read_relation(relation: Relation, subject: Issue, token: str) -> object:
     A 404 is read as "nothing is linked". No write is gated on this read, and
     GitHub answers a parentless issue's `.../parent` with 404.
     """
-    path = f"/repos/{subject.owner}/{subject.repo}/issues/{subject.number}/{relation.read_path}"
+    path = f"{subject.path}/{relation.read_path}"
     if relation.single:
         status, payload = rest.api("GET", path, token)
         return payload if status != 404 and isinstance(payload, dict) else None
@@ -573,10 +568,12 @@ class Linker:
 # ---------------------------------------------------------------------------
 
 
-def run(args, subject: Issue, token: str) -> int:
-    """Run every operation in the order typed; with none, read every relation."""
-    ops: list[FlagOp] = getattr(args, OPS_DEST, None) or []
-    writes = [op for op in ops if not op.reads]
+def run(args, subject: Issue, token: str, writes: bool) -> int:
+    """Run every operation in the order typed; with none, read every relation.
+
+    `writes` says whether any operation adds or removes a link.
+    """
+    ops: list[FlagOp] = args.ops or []
     if not ops:
         ops = [FlagOp(relation.name, False, ()) for relation in RELATIONS]
 
@@ -638,7 +635,9 @@ def build_parser() -> argparse.ArgumentParser:
             parser,
             relation.name,
             relation.alias,
-            dest=OPS_DEST,
+            # One destination for every relation, so the operations run in
+            # the order typed.
+            dest="ops",
             metavar="X",
             add_help=(
                 f"with values, add: ISSUE {relation.phrase} X; with none, read {relation.name}"
@@ -672,22 +671,18 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.json and any(not op.reads for op in getattr(args, OPS_DEST, None) or []):
+    writes = any(not op.reads for op in args.ops or [])
+    if args.json and writes:
         parser.error("--json applies only to a call that writes nothing")
 
-    token = rest.token_from_env()
-    if token is None:
+    started = rest.token_and_ref(args.issue, parse_ref)
+    if started is None:
         return EXIT_FAILED
-
-    try:
-        owner, repo, number = parse_ref(args.issue)
-    except ValueError as error:
-        print(f"Error: {error}", file=sys.stderr)
-        return EXIT_FAILED
+    token, (owner, repo, number) = started
 
     try:
         subject = get_issue(owner, repo, number, token)
-        return run(args, subject, token)
+        return run(args, subject, token, writes)
     except ApiError as error:
         print(f"Error: {error.message}", file=sys.stderr)
         return EXIT_FAILED

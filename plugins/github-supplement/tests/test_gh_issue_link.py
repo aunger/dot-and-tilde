@@ -1186,9 +1186,9 @@ class TestRelations(unittest.TestCase):
         self.assertEqual(len(gil.RELATION_BY_NAME), len(gil.RELATIONS))
         parser = gil.build_parser()
         for relation in gil.RELATIONS:
-            with self.subTest(flag=relation.flag):
+            with self.subTest(flag=f"--{relation.name}"):
                 self.assertIs(gil.RELATION_BY_NAME[relation.name], relation)
-                args = parser.parse_args(["1", relation.flag])
+                args = parser.parse_args(["1", f"--{relation.name}"])
                 self.assertEqual(args.ops, [rest.FlagOp(relation.name, False, ())])
 
     def test_each_relation_is_named_for_its_read_endpoint(self):
@@ -1328,7 +1328,7 @@ class TestCommandLine(unittest.TestCase):
         for relation in gil.RELATIONS:
             with self.subTest(relation=relation.name):
                 fake = FakeApi(two_issues())
-                code, out, err = run([slug(42), relation.flag], fake)
+                code, out, err = run([slug(42), f"--{relation.name}"], fake)
                 self.assertEqual(code, 0, err)
                 reads = [c[1].split("?")[0] for c in fake.calls if c[0] == "GET"]
                 self.assertEqual(

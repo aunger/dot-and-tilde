@@ -199,13 +199,12 @@ def parse_ref(
     )
 
 
-def parse_comment_ref(
-    ref: str, default_owner: str | None = None, default_repo: str | None = None
-) -> tuple[str, str, int]:
+def parse_comment_ref(ref: str) -> tuple[str, str, int]:
     """Resolve a user-written issue comment reference to (owner, repo, comment id).
 
-    A comment is named by its id, which resolves like a bare issue number, or
-    by its URL, which ends `#issuecomment-NNN` on an issue or pull request.
+    A comment is named by its id, which means a comment in the repository the
+    `origin` remote names, or by its URL, which ends `#issuecomment-NNN` on an
+    issue or pull request.
     """
     ref = ref.strip()
     if _REVIEW_COMMENT.search(ref):
@@ -222,7 +221,7 @@ def parse_comment_ref(
         )
     match = _COMMENT_BARE.match(ref)
     if match:
-        return (*_default_repo(ref, default_owner, default_repo), int(match["comment"]))
+        return (*_default_repo(ref, None, None), int(match["comment"]))
     raise ValueError(
         f"cannot parse comment reference {ref!r}; expected a comment id or a comment's URL "
         "(ending #issuecomment-NNN)"
@@ -550,6 +549,22 @@ def token_from_env() -> str | None:
     return token
 
 
+def token_and_ref(ref: str, parse) -> tuple[str, tuple[str, str, int]] | None:
+    """The token and `parse(ref)`, or None after saying why either is missing.
+
+    The start every helper's `main` makes: `parse` is `parse_ref` or
+    `parse_comment_ref`.
+    """
+    token = token_from_env()
+    if token is None:
+        return None
+    try:
+        return token, parse(ref)
+    except ValueError as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return None
+
+
 @dataclasses.dataclass(frozen=True)
 class FlagOp:
     """One flag as typed: a read, or the values to add or remove.
@@ -593,11 +608,7 @@ class _FlagOpAction(argparse.Action):
 
 def spellings(name: str) -> list[str]:
     """`name` as written, without its underscores, and with hyphens for them."""
-    found = [name]
-    for variant in (name.replace("_", ""), name.replace("_", "-")):
-        if variant not in found:
-            found.append(variant)
-    return found
+    return list(dict.fromkeys([name, name.replace("_", ""), name.replace("_", "-")]))
 
 
 def add_flag_pair(

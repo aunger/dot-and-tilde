@@ -128,10 +128,11 @@ class TestParseCommentRef(unittest.TestCase):
         for kind in ("issues", "pull"):
             ref = f"https://github.com/octo/other/{kind}/5#issuecomment-123"
             with self.subTest(ref=ref):
-                self.assertEqual(rest.parse_comment_ref(ref, OWNER, REPO), ("octo", "other", 123))
+                self.assertEqual(rest.parse_comment_ref(ref), ("octo", "other", 123))
 
-    def test_a_bare_id_is_in_the_default_repository(self):
-        self.assertEqual(rest.parse_comment_ref(" 123 ", OWNER, REPO), (OWNER, REPO, 123))
+    def test_a_bare_id_is_stripped_of_whitespace(self):
+        with patch.object(rest, "origin_repo", return_value=(OWNER, REPO)):
+            self.assertEqual(rest.parse_comment_ref(" 123 "), (OWNER, REPO, 123))
 
     def test_a_bare_id_with_no_default_resolves_against_origin(self):
         with patch.object(rest, "origin_repo", return_value=("octo", "other")):
@@ -146,12 +147,12 @@ class TestParseCommentRef(unittest.TestCase):
         ):
             with self.subTest(ref=ref):
                 with self.assertRaises(ValueError) as caught:
-                    rest.parse_comment_ref(ref, OWNER, REPO)
+                    rest.parse_comment_ref(ref)
                 self.assertIn("review comment", str(caught.exception))
 
     def test_an_issue_url_without_a_comment_is_refused(self):
         with self.assertRaises(ValueError) as caught:
-            rest.parse_comment_ref("https://github.com/octo/other/issues/5", OWNER, REPO)
+            rest.parse_comment_ref("https://github.com/octo/other/issues/5")
         self.assertIn("#issuecomment-", str(caught.exception))
 
     def test_anything_else_is_refused(self):
@@ -165,7 +166,7 @@ class TestParseCommentRef(unittest.TestCase):
         ):
             with self.subTest(ref=ref):
                 with self.assertRaises(ValueError):
-                    rest.parse_comment_ref(ref, OWNER, REPO)
+                    rest.parse_comment_ref(ref)
 
 
 # ---------------------------------------------------------------------------

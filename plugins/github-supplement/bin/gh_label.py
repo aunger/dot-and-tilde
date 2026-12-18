@@ -78,9 +78,6 @@ import urllib.parse
 import _gh_rest as rest
 from _gh_rest import EXIT_FAILED, EXIT_OK, ApiError, parse_ref
 
-OPS_DEST = "ops"
-
-
 def unique(values) -> list[str]:
     """`values` in the order first given, each once."""
     return list(dict.fromkeys(values))
@@ -167,7 +164,7 @@ def build_parser() -> argparse.ArgumentParser:
         parser,
         "labels",
         "label",
-        dest=OPS_DEST,
+        dest="ops",
         metavar="LABEL",
         add_help="with values, add each label; with none, read the labels",
         remove_help="remove each label",
@@ -188,7 +185,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    ops = getattr(args, OPS_DEST, None) or []
+    ops = args.ops or []
     adds = unique(value for op in ops if not op.remove for value in op.values)
     removes = unique(value for op in ops if op.remove for value in op.values)
     reads = not ops or any(op.reads for op in ops)
@@ -203,15 +200,10 @@ def main(argv: list[str] | None = None) -> int:
         )
         return EXIT_FAILED
 
-    token = rest.token_from_env()
-    if token is None:
+    started = rest.token_and_ref(args.issue, parse_ref)
+    if started is None:
         return EXIT_FAILED
-
-    try:
-        owner, repo, number = parse_ref(args.issue)
-    except ValueError as error:
-        print(f"Error: {error}", file=sys.stderr)
-        return EXIT_FAILED
+    token, (owner, repo, number) = started
     slug = f"{owner}/{repo}#{number}"
     base = f"/repos/{owner}/{repo}/issues/{number}"
 

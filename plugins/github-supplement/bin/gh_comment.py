@@ -71,18 +71,14 @@ def describe(payload: dict, owner: str, repo: str) -> str:
     return f"{where}, by {author}, at {payload.get('created_at') or '?'}"
 
 
-def not_found(owner: str, repo: str, comment_id: int) -> ApiError:
-    return ApiError(
-        404,
-        f"comment {comment_id} not found in {owner}/{repo} (already deleted, a pull request "
-        "review comment, or a wrong id or repository)",
-    )
-
-
-def read_comment(owner: str, repo: str, comment_id: int, token: str) -> dict:
-    status, payload = rest.api("GET", f"/repos/{owner}/{repo}/issues/comments/{comment_id}", token)
+def read_comment(path: str, owner: str, repo: str, comment_id: int, token: str) -> dict:
+    status, payload = rest.api("GET", path, token)
     if status == 404 or not isinstance(payload, dict):
-        raise not_found(owner, repo, comment_id)
+        raise ApiError(
+            404,
+            f"comment {comment_id} not found in {owner}/{repo} (already deleted, a pull "
+            "request review comment, or a wrong id or repository)",
+        )
     return payload
 
 
@@ -121,28 +117,24 @@ def main(argv: list[str] | None = None) -> int:
     if args.json and args.delete:
         parser.error("--json applies only to a read, not to --delete")
 
-    token = rest.token_from_env()
-    if token is None:
+    started = rest.token_and_ref(args.comment, parse_comment_ref)
+    if started is None:
         return EXIT_FAILED
-
-    try:
-        owner, repo, comment_id = parse_comment_ref(args.comment)
-    except ValueError as error:
-        print(f"Error: {error}", file=sys.stderr)
-        return EXIT_FAILED
+    token, (owner, repo, comment_id) = started
+    path = f"/repos/{owner}/{repo}/issues/comments/{comment_id}"
 
     try:
         # Read first, delete second. The read is what tells a wrong id or
         # repository, which fails, from a comment the DELETE finds gone, which
         # has reached the goal: `api` retries a DELETE whose response was lost,
         # and the retry answers 404 for the comment the first attempt deleted.
-        payload = read_comment(owner, repo, comment_id, token)
-        described = f"comment {comment_id} on {describe(payload, owner, repo)}"
+        payload = read_comment(path, owner, repo, comment_id, token)
+        where = describe(payload, owner, repo)
+        described = f"comment {comment_id} on {where}"
         if args.delete and args.dry_run:
             print(f"Would delete {described}.")
             return EXIT_OK
         if args.delete:
-            path = f"/repos/{owner}/{repo}/issues/comments/{comment_id}"
             status, _ = rest.api("DELETE", path, token)
             gone = " (it was already gone when the delete answered)" if status == 404 else ""
             print(f"Deleted {described}{gone}.")
@@ -150,7 +142,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.json:
             print(json.dumps(payload, indent=2))
         else:
-            print(f"Comment {comment_id} on {describe(payload, owner, repo)}:")
+            print(f"Comment {comment_id} on {where}:")
             print(payload.get("html_url") or "")
             print()
             print(payload.get("body") or "")
