@@ -24,7 +24,7 @@ That split is what lets the plugin move to other projects, or out of this one, w
 
 Every script is standard-library Python or plain bash, with its tests in a `test_*` file beside it.
 
-The GitHub REST helpers the cycle calls, `update_gh_labels.sh`, `link_gh_issues.py` and `delete_gh_comment.sh`, belong to the github-supplement plugin, which this plugin declares as a dependency.
+The GitHub REST helpers the cycle calls, `gh_label.py`, `gh_issue_link.py` and `gh_comment.py`, belong to the github-supplement plugin, which this plugin declares as a dependency.
 Claude Code puts that plugin's `bin/` on the Bash tool's `PATH`, so the cycle runs them by bare name.
 
 ## Progressive revelation

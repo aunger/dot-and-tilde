@@ -87,7 +87,7 @@ After any move, rewrite bare `#123` references as `owner/repo#123`.
 
 ## This plugin's helpers in a session
 
-The three helpers on `PATH` (`gh_issue_link.py`, `gh_label.py` and `delete_gh_comment.sh`) and the read-back hook's `scripts/verify_github_write.py` check for the proxy with the test in "First, check that the proxy is present".
+The three helpers on `PATH` (`gh_issue_link.py`, `gh_label.py` and `gh_comment.py`) and the read-back hook's `scripts/verify_github_write.py` check for the proxy with the test in "First, check that the proxy is present".
 When it is present, they run without `GITHUB_TOKEN` and send no `Authorization` header; a token that is set is still sent, and the proxy replaces it.
 Outside a session the three helpers still require `GITHUB_TOKEN`, and `verify_github_write.py` reads unauthenticated without it.
 

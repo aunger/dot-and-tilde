@@ -15,7 +15,7 @@ There, their 401 and 403 messages do not blame the token: they tell a proxy refu
 | --- | --- |
 | `gh_label.py ISSUE [--labels [L]...]... [--no-labels L...]...` | Reads an issue's or pull request's labels, and adds and removes specific ones through GitHub's delta endpoints. The MCP tool's `labels` field replaces the whole set, which silently discards labels anyone else applied since it was read. |
 | `gh_issue_link.py ISSUE [--RELATION [X]...]... [--no-RELATION X...]...` | Reads and writes an issue's blocking links, sub-issues, parent and related links: `--blocked_by`, `--blocking`, `--sub_issues`, `--parent` and `--relates_to`, named for GitHub's REST collections. |
-| `delete_gh_comment.sh OWNER REPO COMMENT_ID` | Deletes one issue or PR comment, which the MCP tools have no verb for. |
+| `gh_comment.py COMMENT [--delete]` | Reads one issue or PR conversation comment, or with `--delete` deletes it, which the MCP tools have no verb for. It does not post one. |
 
 Each script's header documents its arguments and exit codes.
 
