@@ -430,6 +430,28 @@ class TestSessionRefusals(unittest.TestCase):
                 self.assertNotIn("lacks permission", inside)
                 self.assertIn(GITHUB_REFUSED, inside)
 
+    def test_a_rate_limit_403_is_a_wait_not_a_permission_or_a_missing_link(self):
+        """GitHub answers 403 for both kinds of rate limit, on every path."""
+        for message in (
+            "API rate limit exceeded for user ID 1.",
+            "You have exceeded a secondary rate limit. Please wait a few minutes.",
+        ):
+            for path in (RELATIONSHIP, *NOT_RELATIONSHIPS):
+                for env in ({}, IN_SESSION):
+                    with self.subTest(message=message, path=path, in_session=bool(env)):
+                        line = self.describe(403, message, GITHUB_DOCS, env=env, path=path)
+                        self.assertIn("rate-limiting", line)
+                        self.assertIn("not a permission problem", line)
+                        self.assertNotIn("lacks permission", line)
+                        self.assertNotIn("does not exist", line)
+                        self.assertNotIn("GITHUB_TOKEN", line)
+                        self.assertNotIn(GITHUB_REFUSED, line)
+
+    def test_a_proxy_refusal_mentioning_a_rate_limit_stays_a_proxy_refusal(self):
+        line = self.describe(403, "rate limit on this session", PROXY_DOCS)
+        self.assertIn(PROXY_REFUSED, line)
+        self.assertNotIn("rate-limiting", line)
+
     def test_api_passes_its_path_to_the_wording(self):
         body = json.dumps({"message": "Resource not accessible by integration"})
         for path, missing_link in ((RELATIONSHIP, True), (NOT_RELATIONSHIPS[0], False)):
@@ -562,6 +584,40 @@ class TestRetryLoop(unittest.TestCase):
         self.assertEqual(caught.exception.status, 403)
         self.assertEqual(len(opener.calls), 1)
         slept.assert_not_called()
+        self.assertIn("rate-limiting", caught.exception.message)
+        self.assertNotIn("lacks permission", caught.exception.message)
+
+    def test_a_spent_quota_is_a_rate_limit_whatever_the_message_says(self):
+        """The headers decide when the body does not name the limit."""
+        headers = {
+            "X-RateLimit-Remaining": "0",
+            "X-RateLimit-Reset": str(int(time.time()) + 3600),
+        }
+        opener = FakeOpener(http_error(403, '{"message": "Forbidden"}', headers))
+        with patch.object(rest, "_OPENER", opener), patch("time.sleep"):
+            with self.assertRaises(rest.ApiError) as caught:
+                rest.api("DELETE", "/repos/o/r/issues/1/labels/x", "t")
+        self.assertIn("rate-limiting", caught.exception.message)
+        self.assertNotIn("lacks permission", caught.exception.message)
+
+    def test_a_secondary_limit_refused_again_after_its_retry_is_reported_as_one(self):
+        body = '{"message": "You have exceeded a secondary rate limit."}'
+        opener = FakeOpener(
+            http_error(403, body, {"Retry-After": "1"}), http_error(403, body, {"Retry-After": "1"})
+        )
+        with patch.object(rest, "_OPENER", opener), patch("time.sleep"):
+            with self.assertRaises(rest.ApiError) as caught:
+                rest.api("GET", "/repos/o/r/issues/1/labels", "t")
+        self.assertEqual(len(opener.calls), 2)
+        self.assertIn("rate-limiting", caught.exception.message)
+        self.assertNotIn("lacks permission", caught.exception.message)
+
+    def test_a_429_after_its_retry_is_reported_as_a_rate_limit(self):
+        opener = FakeOpener(http_error(429, ""), http_error(429, ""))
+        with patch.object(rest, "_OPENER", opener), patch("time.sleep"):
+            with self.assertRaises(rest.ApiError) as caught:
+                rest.api("GET", "/repos/o/r/issues/1", "t")
+        self.assertIn("rate-limiting", caught.exception.message)
 
 
 class TestRetriedMethods(unittest.TestCase):

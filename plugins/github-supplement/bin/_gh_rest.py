@@ -343,7 +343,12 @@ _RELATIONSHIP_PATH = re.compile(
 
 
 def _describe_failure(
-    status: int, payload: object, raw: str, fallback: str = "", path: str = ""
+    status: int,
+    payload: object,
+    raw: str,
+    fallback: str = "",
+    path: str = "",
+    rate_limited: bool = False,
 ) -> str:
     """Turn an error response into one line that says what to do about it.
 
@@ -355,6 +360,10 @@ def _describe_failure(
     missing link: only the relationship endpoints answer one for an operand
     that does not exist. On a label or a comment the same 403 is a refused
     permission, and saying otherwise would send the reader to the wrong cause.
+
+    `rate_limited` is api()'s reading of the headers. GitHub answers 403 for
+    both kinds of rate limit, so a 403 that is one, by those headers or by its
+    own message, is explained as a wait rather than as a missing permission.
     """
     message = ""
     if isinstance(payload, dict):
@@ -376,8 +385,16 @@ def _describe_failure(
     # In a Claude Code session the proxy, not GITHUB_TOKEN, supplied the
     # credential, so a refusal there must not send the reader to the token.
     in_session = status in (401, 403) and session_proxy_present()
+    rate_limited = status == 429 or (
+        status == 403 and (rate_limited or "rate limit" in message.lower())
+    )
     if in_session and refused_by_session_proxy(payload):
         message += f"--{session_refusal(payload)}."
+    elif rate_limited:
+        message += (
+            "--GitHub is rate-limiting these requests; this is not a permission problem. "
+            "Wait for the limit to reset, then re-run."
+        )
     # GitHub returns this one wording for two unrelated causes and distinguishes
     # neither. Naming the likelier one first matters: reading it as a permission
     # verdict sends the reader off to mint a token they already have.
@@ -463,7 +480,9 @@ def api(method: str, path: str, token: str, body: dict | None = None) -> tuple[i
             if error.code == 404:
                 return 404, payload
             raise ApiError(
-                error.code, _describe_failure(error.code, payload, raw, path=path), payload
+                error.code,
+                _describe_failure(error.code, payload, raw, path=path, rate_limited=rate_limited),
+                payload,
             ) from error
         except urllib.error.URLError as error:
             if attempt < attempts - 1:
