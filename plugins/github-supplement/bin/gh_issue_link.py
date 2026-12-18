@@ -169,7 +169,9 @@ class Issue:
 
 def get_issue(owner: str, repo: str, number: int, token: str) -> Issue:
     """Look up one issue, mainly to learn the database id the writes need."""
-    status, payload = rest.api("GET", f"/repos/{owner}/{repo}/issues/{number}", token)
+    status, payload = rest.api(
+        "GET", f"/repos/{owner}/{repo}/issues/{number}", token, missing_ok=True
+    )
     if status == 404 or not isinstance(payload, dict):
         raise ApiError(404, f"{owner}/{repo}#{number} not found (or the token cannot see it)")
     if "number" not in payload or "id" not in payload:
@@ -263,7 +265,7 @@ def parent_of(issue: Issue, token: str) -> tuple[int, str] | None:
     second call for something this payload already holds.
     """
     path = f"{issue.path}/parent"
-    status, payload = rest.api("GET", path, token)
+    status, payload = rest.api("GET", path, token, missing_ok=True)
     if status == 404:
         return None
     if not isinstance(payload, dict) or "id" not in payload or "number" not in payload:
@@ -281,10 +283,7 @@ def add_link(
 ) -> None:
     """Create the link, writing to `holder`'s endpoint with `other` as operand.
 
-    `api` hands 404 back rather than raising, because for the reads here it is
-    an answer. For a write it never is: nothing was created, so reporting
-    `Linked` off a 404 would be a plain false success. `gh_label.py`
-    draws the same line, treating 404 on its add as an error.
+    A 404 here means nothing was created, so `api` raises it.
 
     `replace_parent` is meaningful only for the sub-issue family, which is the
     only one with a one-per-issue rule to break; see `Linker.change`.
@@ -301,15 +300,14 @@ def add_link(
             f"{other.owner} is not {holder.owner}, and GitHub has refused related links to "
             "another owner's issue with this 403"
         )
-    status, payload = rest.api(
-        "POST", members_path(family, holder), token, body, forbidden_hint=hint
+    rest.api(
+        "POST",
+        members_path(family, holder),
+        token,
+        body,
+        missing_hint=f"nothing was written; check that {holder.slug} exists and is visible",
+        forbidden_hint=hint,
     )
-    if status == 404:
-        raise ApiError(
-            404,
-            rest._describe_failure(404, payload, "", fallback="the endpoint answered 404")
-            + f"--nothing was written; check that {holder.slug} exists and is visible.",
-        )
 
 
 # What a 403 "Resource not accessible by integration" most likely means on the
@@ -326,7 +324,7 @@ MISSING_LINK_HINT = (
 def remove_link(family: str, holder: Issue, other: Issue, token: str) -> None:
     """Delete the link. The families disagree on where the operand goes.
 
-    For blocking links and sub-issues a 404 is left alone here, unlike in
+    For blocking links and sub-issues a 404 is accepted here, unlike in
     `add_link`: the goal state is the link being absent, and a delete that 404s
     has reached it. That is how `gh_label.py` reads 404 on its own
     remove.
@@ -343,6 +341,7 @@ def remove_link(family: str, holder: Issue, other: Issue, token: str) -> None:
             f"{base}/sub_issue",
             token,
             {"sub_issue_id": other.id},
+            missing_ok=True,
             forbidden_hint=MISSING_LINK_HINT,
         )
         return
@@ -351,18 +350,18 @@ def remove_link(family: str, holder: Issue, other: Issue, token: str) -> None:
             "DELETE",
             f"{base}/dependencies/blocked_by/{other.id}",
             token,
+            missing_ok=True,
             forbidden_hint=MISSING_LINK_HINT,
         )
         return
     if family != "related":
         raise ValueError(f"unknown link family {family!r}")
-    status, payload = rest.api("DELETE", f"{base}/relates_to/{other.id}", token)
-    if status == 404:
-        raise ApiError(
-            404,
-            rest._describe_failure(404, payload, "", fallback="the endpoint answered 404")
-            + f"--the link may remain; check that {holder.slug} and {other.slug} exist.",
-        )
+    rest.api(
+        "DELETE",
+        f"{base}/relates_to/{other.id}",
+        token,
+        missing_hint=f"the link may remain; check that {holder.slug} and {other.slug} exist",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -391,7 +390,7 @@ def read_relation(relation: Relation, subject: Issue, token: str) -> object:
     """
     path = f"{subject.path}/{relation.read_path}"
     if relation.single:
-        status, payload = rest.api("GET", path, token)
+        status, payload = rest.api("GET", path, token, missing_ok=True)
         return payload if status != 404 and isinstance(payload, dict) else None
     return rest.paged(path, token)
 

@@ -356,6 +356,7 @@ def _describe_failure(
     fallback: str = "",
     rate_limited: bool = False,
     forbidden_hint: str = "",
+    missing_hint: str = "",
 ) -> str:
     """Turn an error response into one line that says what to do about it.
 
@@ -368,6 +369,9 @@ def _describe_failure(
     are not a permission: a DELETE of a blocking link or sub-issue that is not
     there, or a related link to another owner's issue. Only the caller knows
     which request it made, so with no hint the 403 is a refused permission.
+
+    `missing_hint` is what a 404 means for the caller's request, such as that
+    nothing was written.
 
     `rate_limited` is `_rate_limited`'s verdict, the one api() also retries
     on: such a refusal is explained as a wait rather than as a missing
@@ -416,6 +420,8 @@ def _describe_failure(
             f"--{forbidden_hint}. That is likelier than a missing permission; if it is not "
             f"the cause, {check}."
         )
+    elif status == 404 and missing_hint:
+        message += f"--{missing_hint}."
     elif status in (301, 302, 303, 307, 308):
         message += (
             "--the owner or repository was redirected, which usually means it was renamed. "
@@ -430,6 +436,31 @@ def _describe_failure(
             "--the token lacks permission for this request; check GITHUB_TOKEN's access here."
         )
     return f"HTTP {status}: {message}"
+
+
+def _refusal(
+    status: int,
+    payload: object,
+    raw: str,
+    *,
+    rate_limited: bool = False,
+    forbidden_hint: str = "",
+    missing_hint: str = "",
+) -> ApiError:
+    """The ApiError for a response the caller did not ask to see."""
+    return ApiError(
+        status,
+        _describe_failure(
+            status,
+            payload,
+            raw,
+            fallback="the endpoint answered 404" if status == 404 else "",
+            rate_limited=rate_limited,
+            forbidden_hint=forbidden_hint,
+            missing_hint=missing_hint,
+        ),
+        payload,
+    )
 
 
 def _parse(raw: str, status: int) -> object:
@@ -450,16 +481,21 @@ def api(
     token: str,
     body: dict | None = None,
     *,
+    missing_ok: bool = False,
+    missing_hint: str = "",
     forbidden_hint: str = "",
 ) -> tuple[int, object]:
     """Call the GitHub REST API and return (status, parsed body).
 
-    Raises ApiError on any status the caller did not ask to see. 404 is
-    returned rather than raised, because for these endpoints it is a legitimate
-    answer ("no parent", "that link is already gone") as often as it is a fault.
+    Raises ApiError on any status the caller did not ask to see. A 404 is
+    raised too unless `missing_ok`: for a read it can be an answer ("no
+    parent"), and for a removal the goal ("that link is already gone"), but for
+    a write it means nothing was written, and a caller that forgot to check
+    would report success. So a caller that reads 404 as an answer says so.
 
-    `forbidden_hint` is what a 403 "Resource not accessible by integration"
-    most likely means for this request; see `_describe_failure`.
+    `missing_hint` is what a raised 404 means for this request, and
+    `forbidden_hint` what a 403 "Resource not accessible by integration" most
+    likely means; see `_describe_failure`.
     """
     url = f"{API_ROOT}{path}"
     data = json.dumps(body).encode() if body is not None else None
@@ -489,18 +525,15 @@ def api(
                 if delay is not None:
                     time.sleep(delay)
                     continue
-            if error.code == 404:
+            if error.code == 404 and missing_ok:
                 return 404, payload
-            raise ApiError(
+            raise _refusal(
                 error.code,
-                _describe_failure(
-                    error.code,
-                    payload,
-                    raw,
-                    rate_limited=rate_limited,
-                    forbidden_hint=forbidden_hint,
-                ),
                 payload,
+                raw,
+                rate_limited=rate_limited,
+                forbidden_hint=forbidden_hint,
+                missing_hint=missing_hint,
             ) from error
         except urllib.error.URLError as error:
             if attempt < attempts - 1:
@@ -533,7 +566,7 @@ def paged(path: str, token: str, missing_ok: bool = True, listing: str = "links"
     items: list = []
     page = 1
     while True:
-        status, payload = api("GET", f"{path}?per_page=100&page={page}", token)
+        status, payload = api("GET", f"{path}?per_page=100&page={page}", token, missing_ok=True)
         if status == 404 or not isinstance(payload, list):
             if page > 1 or not missing_ok:
                 raise ApiError(

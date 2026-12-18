@@ -39,13 +39,24 @@ def setUpModule():
 
 def refusal(status, payload, **options):
     """The ApiError `api` raises for this answer, worded with the caller's options."""
-    return rest.ApiError(
+    return rest._refusal(
         status,
-        rest._describe_failure(
-            status, payload, "", forbidden_hint=options.get("forbidden_hint", "")
-        ),
         payload,
+        "",
+        forbidden_hint=options.get("forbidden_hint", ""),
+        missing_hint=options.get("missing_hint", ""),
     )
+
+
+def settle(answer, **options):
+    """What `api` makes of a fake's (status, payload) answer, given the caller's options.
+
+    A 404 the caller did not allow with `missing_ok` is raised, as `api` raises it.
+    """
+    status, payload = answer
+    if status == 404 and not options.get("missing_ok"):
+        raise refusal(status, payload, **options)
+    return answer
 
 
 def run_main(main, argv, fake, token="t0ken", env=None):

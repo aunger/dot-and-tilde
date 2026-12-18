@@ -72,7 +72,7 @@ def describe(payload: dict, owner: str, repo: str) -> str:
 
 
 def read_comment(path: str, owner: str, repo: str, comment_id: int, token: str) -> dict:
-    status, payload = rest.api("GET", path, token)
+    status, payload = rest.api("GET", path, token, missing_ok=True)
     if status == 404 or not isinstance(payload, dict):
         raise ApiError(
             404,
@@ -135,7 +135,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Would delete {described}.")
             return EXIT_OK
         if args.delete:
-            status, _ = rest.api("DELETE", path, token)
+            status, _ = rest.api("DELETE", path, token, missing_ok=True)
             gone = " (it was already gone when the delete answered)" if status == 404 else ""
             print(f"Deleted {described}{gone}.")
             return EXIT_OK

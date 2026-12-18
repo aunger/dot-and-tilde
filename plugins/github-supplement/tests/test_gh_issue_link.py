@@ -20,7 +20,7 @@ import stat
 import unittest
 from unittest.mock import patch
 
-from gh_rest_fakes import BIN, IN_SESSION, refusal, run_main, setUpModule  # noqa: F401
+from gh_rest_fakes import BIN, IN_SESSION, refusal, run_main, settle, setUpModule  # noqa: F401
 from gh_rest_fakes import refused as refused_by
 
 import _gh_rest as rest
@@ -59,15 +59,17 @@ class FakeApi:
         self.issues = issues or {}
         self.links = links or {}
         self.errors = errors or {}
-        # (method, path) pairs the real API answers 404 for. `api` hands 404
-        # back to its caller rather than raising, so every caller has to decide
-        # what it means; these let the tests pin each of those decisions.
+        # (method, path) pairs the real API answers 404 for. `api` raises a
+        # 404 unless its caller allows one, so these pin which callers do.
         self.not_found = set(not_found)
         self.calls = []
 
     def __call__(self, method, path, token, body=None, **options):
         self.calls.append((method, path, body))
+        return settle(self._answer(method, path, body, options), **options)
 
+    def _answer(self, method, path, body, options):
+        """The (status, payload) the real endpoint would answer."""
         for (err_method, err_path), error in self.errors.items():
             if err_method == method and err_path == path:
                 if isinstance(error, tuple):
@@ -676,7 +678,7 @@ class TestRead(unittest.TestCase):
 
 
 class TestWritesAreNotAssumed(unittest.TestCase):
-    """`api` returns 404 rather than raising, so each caller has to read it.
+    """`api` raises a 404 unless its caller allows one, so check which do.
 
     Getting this wrong prints `Linked:` and exits 0 for a write that never
     happened.

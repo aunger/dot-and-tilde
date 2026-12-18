@@ -21,6 +21,7 @@ from gh_rest_fakes import (  # noqa: F401 (setUpModule is found by unittest)
     FakeOpener,
     http_error,
     run_main,
+    settle,
     setUpModule,
 )
 from gh_rest_fakes import refused as refused_by
@@ -52,7 +53,7 @@ class FakeApi:
         if isinstance(answer, Exception):
             raise answer
         if answer is not None:
-            return answer
+            return settle(answer, **options)
         return 200, list(self.labels) if method == "GET" else []
 
     def writes(self):

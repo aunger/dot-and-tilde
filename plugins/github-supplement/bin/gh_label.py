@@ -93,7 +93,12 @@ def remove_label(base: str, slug: str, label: str, token: str, dry_run: bool) ->
         print(f"Would remove label '{label}' from {slug}.")
         return True
     try:
-        status, _ = rest.api("DELETE", f"{base}/labels/{urllib.parse.quote(label, safe='')}", token)
+        status, _ = rest.api(
+            "DELETE",
+            f"{base}/labels/{urllib.parse.quote(label, safe='')}",
+            token,
+            missing_ok=True,
+        )
     except ApiError as error:
         print(f"Error: removing label '{label}' from {slug}: {error.message}", file=sys.stderr)
         return False
@@ -105,21 +110,20 @@ def remove_label(base: str, slug: str, label: str, token: str, dry_run: bool) ->
 
 
 def add_labels(base: str, slug: str, labels: list[str], token: str, dry_run: bool) -> bool:
-    """Add every label in one POST, which adds to the set and never replaces it.
-
-    `api` hands a 404 back rather than raising; for a write it means nothing
-    was added, so it is a failure.
-    """
+    """Add every label in one POST, which adds to the set and never replaces it."""
     if dry_run:
         print(f"Would add labels {quoted(labels)} to {slug}.")
         return True
     try:
-        status, _ = rest.api("POST", f"{base}/labels", token, {"labels": labels})
+        rest.api(
+            "POST",
+            f"{base}/labels",
+            token,
+            {"labels": labels},
+            missing_hint=f"{slug} not found (or the token cannot see it), so nothing was added",
+        )
     except ApiError as error:
         print(f"Error: adding labels {quoted(labels)} to {slug}: {error.message}", file=sys.stderr)
-        return False
-    if status == 404:
-        print(f"Error: {slug} not found (or the token cannot see it).", file=sys.stderr)
         return False
     print(f"Added labels {quoted(labels)} to {slug}.")
     return True

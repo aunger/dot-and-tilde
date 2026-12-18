@@ -671,6 +671,31 @@ class TestPagination(unittest.TestCase):
         self.assertIn("page 2", caught.exception.message)
 
 
+class TestNotFound(unittest.TestCase):
+    """A 404 is raised unless the caller reads it as an answer."""
+
+    def test_a_404_is_raised_with_the_callers_hint_by_default(self):
+        opener = FakeOpener(http_error(404, '{"message": "Not Found"}'))
+        with patch.object(rest, "_OPENER", opener):
+            with self.assertRaises(rest.ApiError) as caught:
+                rest.api("POST", "/repos/o/r/issues/1/labels", "t", missing_hint="nothing was added")
+        self.assertEqual(caught.exception.status, 404)
+        self.assertEqual(caught.exception.message, "HTTP 404: Not Found--nothing was added.")
+
+    def test_a_404_with_no_body_names_the_endpoint(self):
+        opener = FakeOpener(http_error(404, ""))
+        with patch.object(rest, "_OPENER", opener):
+            with self.assertRaises(rest.ApiError) as caught:
+                rest.api("POST", "/repos/o/r/issues/1/labels", "t")
+        self.assertEqual(caught.exception.message, "HTTP 404: the endpoint answered 404")
+
+    def test_missing_ok_returns_the_404(self):
+        opener = FakeOpener(http_error(404, '{"message": "No parent issue found"}'))
+        with patch.object(rest, "_OPENER", opener):
+            answer = rest.api("GET", "/repos/o/r/issues/1/parent", "t", missing_ok=True)
+        self.assertEqual(answer, (404, {"message": "No parent issue found"}))
+
+
 class TestFailureLines(unittest.TestCase):
     def test_a_response_with_no_body_does_not_render_the_status_twice(self):
         line = rest._describe_failure(404, None, "", fallback="the endpoint answered 404")

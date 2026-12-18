@@ -23,6 +23,7 @@ from gh_rest_fakes import (  # noqa: F401 (setUpModule is found by unittest)
     http_error,
     refused,
     run_main,
+    settle,
     setUpModule,
 )
 
@@ -56,7 +57,7 @@ class FakeApi:
         if isinstance(answer, Exception):
             raise answer
         if answer is not None:
-            return answer
+            return settle(answer, **options)
         return (200, dict(COMMENT)) if method == "GET" else (204, None)
 
 
