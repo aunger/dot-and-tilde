@@ -340,15 +340,23 @@ GITHUB_DOCS = "https://docs.github.com/rest"
 PROXY_REFUSED = "session's proxy refused the request, so no change to GITHUB_TOKEN helps"
 GITHUB_REFUSED = "GitHub refused the request with the credential the Claude Code session's proxy"
 SKILL = "github-supplement:github-api-in-session"
+RELATIONSHIP = "/repos/o/r/issues/1/dependencies/blocked_by"
+# Paths the helpers call that are not relationship endpoints: a label removal,
+# the label add, and a comment.
+NOT_RELATIONSHIPS = (
+    "/repos/o/r/issues/1/labels/x",
+    "/repos/o/r/issues/1/labels",
+    "/repos/o/r/issues/comments/5",
+)
 
 
 class TestSessionRefusals(unittest.TestCase):
     """A 401 or 403 in a session is not about GITHUB_TOKEN, and must not say it is."""
 
-    def describe(self, status, message, documentation_url, env=IN_SESSION):
+    def describe(self, status, message, documentation_url, env=IN_SESSION, path=RELATIONSHIP):
         payload = {"message": message, "documentation_url": documentation_url}
         with patch.dict(os.environ, env):
-            return rest._describe_failure(status, payload, "")
+            return rest._describe_failure(status, payload, "", path=path)
 
     def test_a_proxy_refusal_says_no_token_change_helps(self):
         for status in (401, 403):
@@ -386,6 +394,51 @@ class TestSessionRefusals(unittest.TestCase):
         line = self.describe(403, "Resource not accessible by integration", GITHUB_DOCS, env={})
         self.assertIn("issues: write", line)
         self.assertNotIn("proxy", line)
+
+    def test_every_relationship_endpoint_gets_the_missing_link_wording(self):
+        for tail in (
+            "dependencies/blocked_by",
+            "dependencies/blocked_by/7",
+            "sub_issues",
+            "sub_issue",
+            "parent",
+            "relates_to",
+            "relates_to/7",
+        ):
+            path = f"/repos/o/r/issues/1/{tail}"
+            with self.subTest(path=path):
+                line = self.describe(
+                    403, "Resource not accessible by integration", GITHUB_DOCS, env={}, path=path
+                )
+                self.assertIn("does not exist", line)
+
+    def test_a_403_on_a_label_or_comment_is_a_permission_not_a_missing_link(self):
+        """Only the relationship endpoints answer 403 for an absent operand;
+        a missing label answers 404. Elsewhere the 403 is the permission."""
+        for path in NOT_RELATIONSHIPS:
+            with self.subTest(path=path):
+                outside = self.describe(
+                    403, "Resource not accessible by integration", GITHUB_DOCS, env={}, path=path
+                )
+                self.assertNotIn("does not exist", outside)
+                self.assertNotIn("link", outside)
+                self.assertIn("token lacks permission", outside)
+                inside = self.describe(
+                    403, "Resource not accessible by integration", GITHUB_DOCS, path=path
+                )
+                self.assertNotIn("does not exist", inside)
+                self.assertNotIn("lacks permission", inside)
+                self.assertIn(GITHUB_REFUSED, inside)
+
+    def test_api_passes_its_path_to_the_wording(self):
+        body = json.dumps({"message": "Resource not accessible by integration"})
+        for path, missing_link in ((RELATIONSHIP, True), (NOT_RELATIONSHIPS[0], False)):
+            with self.subTest(path=path):
+                opener = FakeOpener(http_error(403, body))
+                with patch.object(rest, "_OPENER", opener):
+                    with self.assertRaises(rest.ApiError) as caught:
+                        rest.api("DELETE", path, "t")
+                self.assertEqual("does not exist" in caught.exception.message, missing_link)
 
     def test_a_refusal_reaches_the_report_through_api(self):
         body = json.dumps({"message": "Not permitted", "documentation_url": PROXY_DOCS})

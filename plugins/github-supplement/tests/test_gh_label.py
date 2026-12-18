@@ -15,7 +15,7 @@ import stat
 import unittest
 from unittest.mock import patch
 
-from gh_rest_fakes import BIN, IN_SESSION, outside_session
+from gh_rest_fakes import BIN, IN_SESSION, FakeOpener, http_error, outside_session
 
 import _gh_rest as rest
 import gh_label
@@ -111,6 +111,21 @@ class TestRemove(unittest.TestCase):
         self.assertIn("removing label 'x'", err)
         self.assertIn("HTTP 403", err)
         self.assertIn(("POST", f"{BASE}/labels", {"labels": ["y"]}), fake.calls)
+
+    def test_a_refused_removal_is_reported_as_a_permission_not_a_missing_link(self):
+        """GitHub answers 404 for a missing label, so a 403 here is the permission.
+
+        This runs through the real `api`, which picks the wording by path.
+        """
+        body = json.dumps({"message": "Resource not accessible by integration"})
+        opener = FakeOpener(http_error(403, body))
+        err = io.StringIO()
+        with patch.object(rest, "_OPENER", opener), patch.dict(os.environ, {"GITHUB_TOKEN": "t"}):
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                code = gh_label.main([ISSUE, "--no-labels", "x"])
+        self.assertEqual(code, 1)
+        self.assertIn("token lacks permission", err.getvalue())
+        self.assertNotIn("link", err.getvalue())
 
 
 class TestAdd(unittest.TestCase):

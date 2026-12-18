@@ -335,12 +335,26 @@ def _retry_delay(headers: object) -> float | None:
     return RETRY_DELAY_SECONDS
 
 
-def _describe_failure(status: int, payload: object, raw: str, fallback: str = "") -> str:
+# The issue-relationship endpoints: blocking links, sub-issues and the parent,
+# and related links. Only these answer 403 for an operand that does not exist.
+_RELATIONSHIP_PATH = re.compile(
+    r"/issues/\d+/(?:dependencies|sub_issues?|parent|relates_to)(?:[/?]|$)"
+)
+
+
+def _describe_failure(
+    status: int, payload: object, raw: str, fallback: str = "", path: str = ""
+) -> str:
     """Turn an error response into one line that says what to do about it.
 
     `fallback` names the failure when the response carried no body to quote;
     without one the line would render the bare `HTTP {status}` default and read
     as "HTTP 404: HTTP 404".
+
+    `path` is the request's, and decides whether a 403 is explained as a
+    missing link: only the relationship endpoints answer one for an operand
+    that does not exist. On a label or a comment the same 403 is a refused
+    permission, and saying otherwise would send the reader to the wrong cause.
     """
     message = ""
     if isinstance(payload, dict):
@@ -367,7 +381,11 @@ def _describe_failure(status: int, payload: object, raw: str, fallback: str = ""
     # GitHub returns this one wording for two unrelated causes and distinguishes
     # neither. Naming the likelier one first matters: reading it as a permission
     # verdict sends the reader off to mint a token they already have.
-    elif status in (401, 403) and "not accessible by integration" in message.lower():
+    elif (
+        status in (401, 403)
+        and "not accessible by integration" in message.lower()
+        and _RELATIONSHIP_PATH.search(path)
+    ):
         if in_session:
             credential, then = "credential", f". If it does, {session_refusal(payload)}."
         else:
@@ -386,6 +404,10 @@ def _describe_failure(status: int, payload: object, raw: str, fallback: str = ""
         message += f"--{session_refusal(payload)}."
     elif status == 401:
         message += "--check that GITHUB_TOKEN is set and valid."
+    elif status == 403:
+        message += (
+            "--the token lacks permission for this request; check GITHUB_TOKEN's access here."
+        )
     return f"HTTP {status}: {message}"
 
 
@@ -441,7 +463,7 @@ def api(method: str, path: str, token: str, body: dict | None = None) -> tuple[i
             if error.code == 404:
                 return 404, payload
             raise ApiError(
-                error.code, _describe_failure(error.code, payload, raw), payload
+                error.code, _describe_failure(error.code, payload, raw, path=path), payload
             ) from error
         except urllib.error.URLError as error:
             if attempt < attempts - 1:

@@ -519,7 +519,10 @@ class TestGuards(unittest.TestCase):
                 ("POST", f"/repos/{OWNER}/{REPO}/issues/42/dependencies/blocked_by"): rest.ApiError(
                     403,
                     rest._describe_failure(
-                        403, {"message": "Resource not accessible by integration"}, ""
+                        403,
+                        {"message": "Resource not accessible by integration"},
+                        "",
+                        path=f"/repos/{OWNER}/{REPO}/issues/42/dependencies/blocked_by",
                     ),
                 )
             },
@@ -801,8 +804,10 @@ class TestRelated(unittest.TestCase):
         issues = two_issues()
         issues[("octo", "other", 7)] = issue_payload(7, id_=700)
         payload = payload or {"message": "Resource not accessible by integration"}
-        error = rest.ApiError(403, rest._describe_failure(403, payload, ""), payload)
         method_path = path or ("POST", self.RELATES_TO)
+        error = rest.ApiError(
+            403, rest._describe_failure(403, payload, "", path=method_path[1]), payload
+        )
         fake = FakeApi(issues, errors={method_path: error})
         return run([slug(42), "--relates_to", ref], fake)
 
