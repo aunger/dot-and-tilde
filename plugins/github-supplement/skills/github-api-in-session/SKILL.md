@@ -55,6 +55,25 @@ The blocking-link and sub-issue endpoints answer `403 Resource not accessible by
 - **`DELETE`**: the link it names is not there. Read the relationship back before anything else.
 - **`POST`**: most likely an operand's database id is wrong or names no issue. Check the ids before anything else.
 
+## Reading links
+
+`GET /repos/{owner}/{repo}/issues/{n}` does not say which issues are linked.
+It counts blocking links (`issue_dependencies_summary`, whose `blocked_by` and `blocking` count open issues only) and sub-issues (`sub_issues_summary`), gives the parent only as `parent_issue_url`, and says nothing of related links.
+`gh issue view` cannot fill the gap in a session, since it is built on GraphQL.
+Read each relation from its own endpoint, which takes the issue number:
+
+- `GET .../issues/{n}/dependencies/blocked_by`: the issues blocking #n.
+- `GET .../issues/{n}/dependencies/blocking`: the issues #n blocks. GitHub has no write here; the link is written as the other issue's `blocked_by`.
+- `GET .../issues/{n}/sub_issues`: #n's sub-issues.
+- `GET .../issues/{n}/parent`: #n's one parent, as an issue object. A parentless issue answers `404 No parent issue found`; a missing one answers `404 Not Found`.
+- `GET .../issues/{n}/relates_to`: the related issues; see the next section.
+
+Each list endpoint pages with `per_page` and `page`, and each entry is an issue object carrying its `repository`, so a link to another repository is named in full.
+A missing issue answers `404 Not Found` on every one of them.
+
+`gh_issue_link.py ISSUE`, on the Bash tool's `PATH` with this plugin, reads all five in one report, and `gh_issue_link.py ISSUE --RELATION` with no values reads one; `--json` prints what GitHub returned.
+Call it directly when you can run Bash: the `/link` skill runs the same command, at the cost of one more round trip.
+
 ## Related links: `relates_to`
 
 - `GET /repos/{owner}/{repo}/issues/{n}/relates_to` lists related issues.

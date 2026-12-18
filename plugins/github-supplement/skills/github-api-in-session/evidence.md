@@ -5,6 +5,7 @@ Read this before building on a rule, or when a result disagrees with one.
 
 "Recorded in #90" means the observation was made in aunger/gallery-button-for-pixel-camera (GB4PC) while building `link_gh_issues.py` and recorded, undated, in aunger/dot-and-tilde#90.
 Issue numbers in a probe marked that way are GB4PC's; elsewhere they are aunger/dot-and-tilde's.
+`link_gh_issues.py` was renamed `gh_issue_link.py` in aunger/dot-and-tilde#118; the dated records below keep the name it had when they were made.
 
 ## The proxy replaces the credential on API calls
 
@@ -80,6 +81,38 @@ DELETE /issues/998/sub_issue {#999, really a sub-issue} -> 200
 No `POST` that drew this 403 has been probed.
 
 Both families are writable from a session, confirmed by add, read-back, remove and re-add cycles (recorded in #90).
+
+## Reading links
+
+Read 2026-12-18 in aunger/dot-and-tilde under API version `2022-11-28`:
+
+```text
+GET /issues/91/dependencies/blocked_by   -> 200 [#111]
+GET /issues/91/dependencies/blocking     -> 200 [#104]
+GET /issues/118/dependencies/blocking    -> 200 [#131]
+GET /issues/91/sub_issues                -> 200 [#111]
+GET /issues/105/sub_issues               -> 200 [#87, #88]
+GET /issues/111/parent                   -> 200 #91
+GET /issues/118/parent                   -> 404 No parent issue found
+GET /issues/118/relates_to               -> 200 [#117, #120]
+GET /issues/999999/{dependencies/blocking, sub_issues, parent, relates_to}
+                                         -> 404 Not Found, docs.github.com documentation_url
+```
+
+Every entry, and the `parent` object, carried a `repository` with its `full_name`.
+
+`GET /issues/{n}` on the same issues carried counts and a URL, not the linked issues:
+
+```text
+#91   issue_dependencies_summary {blocked_by: 0, blocking: 0, total_blocked_by: 1, total_blocking: 1}
+      sub_issues_summary {total: 1, completed: 1, percent_completed: 100}
+      no parent_issue_url key
+#111  parent_issue_url .../issues/91
+#118  issue_dependencies_summary {blocked_by: 0, blocking: 1, total_blocked_by: 0, total_blocking: 1}
+```
+
+#91's blocker #111 and the issue it blocks, #104, were both closed, and each counted only in a `total_` field, so `blocked_by` and `blocking` count open issues; the missing-issue 404 on `dependencies/blocked_by` is recorded above, under "The proxy replaces the credential on API calls".
+No field of `GET /issues/{n}` named a related issue.
 
 ## Related links: `relates_to`
 
