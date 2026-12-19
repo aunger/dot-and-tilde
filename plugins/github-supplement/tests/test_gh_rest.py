@@ -252,6 +252,24 @@ class TestOriginRemote(unittest.TestCase):
                 rest.origin_repo(directory)
         self.assertIn("not a github.com repository", str(caught.exception))
 
+    def test_a_refused_origin_is_quoted_without_its_credentials(self):
+        with tempfile.TemporaryDirectory() as directory:
+            git(directory, "init", "-q")
+            git(directory, "remote", "add", "origin", "https://example.invalid/x")
+            for url, shown in (
+                (
+                    "https://oauth2:glpat-FAKESECRET@gitlab.example.com/g/p.git",
+                    "https://gitlab.example.com/g/p.git",
+                ),
+                ("https://ghs_FAKESECRET@gitlab.example.com/g/p", "https://gitlab.example.com/g/p"),
+            ):
+                with self.subTest(url=url):
+                    git(directory, "remote", "set-url", "origin", url)
+                    with self.assertRaises(ValueError) as caught:
+                        rest.origin_repo(directory)
+                    self.assertNotIn("FAKESECRET", str(caught.exception))
+                    self.assertIn(shown, str(caught.exception))
+
     def test_a_repository_with_no_origin_is_refused_even_with_another_remote(self):
         """Another remote is not guessed at: it can be the wrong repository."""
         with tempfile.TemporaryDirectory() as directory:

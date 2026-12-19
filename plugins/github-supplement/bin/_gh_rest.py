@@ -262,6 +262,18 @@ def repo_from_remote_url(url: str) -> tuple[str, str] | None:
     return None
 
 
+def _without_credentials(url: str) -> str:
+    """`url` with any `user:password@` removed, so that a refusal can quote it.
+
+    A remote URL can carry a token, and the refusal lands on stderr, which an
+    agent's transcript keeps.
+    """
+    parts = urllib.parse.urlsplit(url)
+    if "@" not in parts.netloc:
+        return url
+    return urllib.parse.urlunsplit(parts._replace(netloc=parts.netloc.rpartition("@")[2]))
+
+
 def origin_repo(cwd: str | None = None) -> tuple[str, str]:
     """The (owner, repo) of the `origin` remote of the repository at `cwd`.
 
@@ -285,7 +297,9 @@ def origin_repo(cwd: str | None = None) -> tuple[str, str]:
         raise ValueError("the current directory is not in a git repository with an origin remote")
     found = repo_from_remote_url(url)
     if found is None:
-        raise ValueError(f"the origin remote, {url}, is not a github.com repository")
+        raise ValueError(
+            f"the origin remote, {_without_credentials(url)}, is not a github.com repository"
+        )
     return found
 
 
