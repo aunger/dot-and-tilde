@@ -708,6 +708,15 @@ class TestRetryLoop(unittest.TestCase):
         self.assertIn("rate-limiting", caught.exception.message)
         self.assertNotIn("lacks permission", caught.exception.message)
 
+    def test_a_429_from_the_session_proxy_is_the_proxys_not_githubs(self):
+        body = json.dumps({"message": "Too many requests", "documentation_url": PROXY_DOCS})
+        opener = FakeOpener(http_error(429, body), http_error(429, body))
+        with patch.object(rest, "_OPENER", opener), patch.dict(os.environ, IN_SESSION):
+            with patch("time.sleep"), self.assertRaises(rest.ApiError) as caught:
+                rest.api("GET", "/repos/o/r/issues/1", "")
+        self.assertIn(PROXY_REFUSED, caught.exception.message)
+        self.assertNotIn("GitHub is rate-limiting", caught.exception.message)
+
     def test_a_rate_limit_named_only_in_the_message_is_retried_and_reported_as_one(self):
         """The retry and the wording come from one verdict, so they cannot disagree."""
         body = '{"message": "API rate limit exceeded for user ID 1."}'

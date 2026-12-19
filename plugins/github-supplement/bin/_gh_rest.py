@@ -350,11 +350,9 @@ def _rate_limited(status: int, headers: object, payload: object, raw: str) -> bo
     in its message. A refusal by a session's proxy is not GitHub's limit,
     whatever its message says.
     """
-    if status == 429:
-        return True
-    if status != 403 or refused_by_session_proxy(payload):
+    if status not in (403, 429) or refused_by_session_proxy(payload):
         return False
-    return _quota_spent(headers) or "rate limit" in raw.lower()
+    return status == 429 or _quota_spent(headers) or "rate limit" in raw.lower()
 
 
 def _retry_delay(headers: object) -> float | None:
@@ -431,7 +429,7 @@ def _describe_failure(
 
     # In a Claude Code session the proxy, not GITHUB_TOKEN, supplied the
     # credential, so a refusal there must not send the reader to the token.
-    in_session = status in (401, 403) and session_proxy_present()
+    in_session = status in (401, 403, 429) and session_proxy_present()
     if in_session and refused_by_session_proxy(payload):
         message += f"--{session_refusal(payload)}."
     elif rate_limited:
