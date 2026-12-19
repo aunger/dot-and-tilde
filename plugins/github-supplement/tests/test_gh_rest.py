@@ -284,7 +284,23 @@ class TestOriginRemote(unittest.TestCase):
             with patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES": os.path.dirname(directory)}):
                 with self.assertRaises(ValueError) as caught:
                     rest.origin_repo(directory)
-        self.assertIn("not in a git repository", str(caught.exception))
+        self.assertIn("not a git repository", str(caught.exception))
+
+    def test_gits_own_reason_is_reported(self):
+        """git refuses a checkout another user owns, and says how to allow it;
+        that reason, not a guess, is what the reader needs."""
+        refused = subprocess.CompletedProcess(
+            ["git"],
+            128,
+            stdout="",
+            stderr="fatal: detected dubious ownership in repository at '/w'\n"
+            "To add an exception for this directory, call:\n",
+        )
+        with patch.object(rest.subprocess, "run", return_value=refused):
+            with self.assertRaises(ValueError) as caught:
+                rest.origin_repo("/w")
+        self.assertIn("detected dubious ownership", str(caught.exception))
+        self.assertNotIn("not in a git repository", str(caught.exception))
 
 
 # ---------------------------------------------------------------------------

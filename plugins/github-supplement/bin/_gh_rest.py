@@ -293,8 +293,14 @@ def origin_repo(cwd: str | None = None) -> tuple[str, str]:
     except (OSError, subprocess.SubprocessError) as error:
         raise ValueError(f"git could not be run to read the origin remote ({error})") from None
     url = result.stdout.strip()
-    if result.returncode != 0 or not url:
-        raise ValueError("the current directory is not in a git repository with an origin remote")
+    if result.returncode != 0:
+        # git's own reason, such as no origin remote, no repository, or a
+        # checkout it refuses as owned by another user, with its fix.
+        reasons = [line.strip() for line in result.stderr.splitlines() if line.strip()]
+        reason = reasons[0] if reasons else f"git exited {result.returncode}"
+        raise ValueError(f"git could not read the origin remote ({reason})")
+    if not url:
+        raise ValueError("the origin remote has no URL")
     found = repo_from_remote_url(url)
     if found is None:
         raise ValueError(
