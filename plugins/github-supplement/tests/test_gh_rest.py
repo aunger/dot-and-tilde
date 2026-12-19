@@ -70,6 +70,31 @@ class TestParseRef(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     rest.parse_ref(ref, OWNER, REPO)
 
+    def test_a_name_github_does_not_allow_is_refused(self):
+        """Pasted into the path, `?`, `#` or a dot segment would address
+        `/repos/{owner}/{repo}` itself, whose DELETE deletes the repository."""
+        for ref in (
+            "o/r?#5",
+            "o?x/r#5",
+            "https://github.com/o/r#/issues/5",
+            "https://github.com/o/r?x/issues/5",
+            "https://github.com/o/r%3F/issues/5",
+            "o/..#5",
+            "../r#5",
+            "https://github.com/o/./issues/5",
+            "ówner/r#5",
+            "o/r r#5",
+        ):
+            with self.subTest(ref=ref):
+                with self.assertRaises(ValueError):
+                    rest.parse_ref(ref, OWNER, REPO)
+        with self.assertRaises(ValueError):
+            rest.parse_comment_ref("https://github.com/o/r?x/issues/5#issuecomment-1")
+
+    def test_a_name_with_dots_dashes_and_underscores_is_accepted(self):
+        self.assertEqual(rest.parse_ref("my-org/my_repo.js#3"), ("my-org", "my_repo.js", 3))
+        self.assertEqual(rest.parse_ref("o/.github#3"), ("o", ".github", 3))
+
     def test_a_repository_name_may_not_swallow_a_slash(self):
         """`a/b/c#1` is not owner `a` and repo `b/c`; it addresses nothing."""
         with self.assertRaises(ValueError):

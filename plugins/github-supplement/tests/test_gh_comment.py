@@ -58,7 +58,10 @@ class FakeApi:
             raise answer
         if answer is not None:
             return settle(answer, **options)
-        return (200, dict(COMMENT)) if method == "GET" else (204, None)
+        if method == "GET":
+            # The comment the path names, as GitHub answers with its own id.
+            return 200, dict(COMMENT, id=int(path.rsplit("/", 1)[1]))
+        return 204, None
 
 
 def run(argv, fake, token="t0ken", env=None):
@@ -103,6 +106,15 @@ class TestDelete(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertNotIn("Deleted", out)
         self.assertIn("not found", err)
+        self.assertEqual(fake.calls, [("GET", PATH)])
+
+    def test_a_read_that_returns_another_object_is_a_failure_and_not_deleted(self):
+        """Only the comment itself licenses the delete, not any object at the path."""
+        repository = {"id": 1444590488, "full_name": f"{OWNER}/{REPO}"}
+        fake = FakeApi(answers={("GET", PATH): (200, repository)})
+        code, out, err = run([URL, "--delete"], fake)
+        self.assertEqual(code, 1)
+        self.assertNotIn("Deleted", out)
         self.assertEqual(fake.calls, [("GET", PATH)])
 
     def test_a_404_on_the_delete_after_the_read_found_it_is_success(self):

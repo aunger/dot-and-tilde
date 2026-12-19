@@ -145,12 +145,19 @@ EXIT_FAILED = 1
 # The end is anchored, so `.../issues/5#event-1`, `.../issues/5?q` and
 # `.../issues/5/` are refused rather than read as #5; the one suffix allowed is
 # a conversation comment's `#issuecomment-NNN`, which only gh_comment.py takes.
+#
+# An owner or repository is limited to the characters GitHub allows in one
+# (ASCII letters, digits, `-`, `_` and `.`), and is never `.` or `..`. Each is
+# pasted into the REST path, where a `?` would start a query, a `#` a
+# fragment, and a dot segment would climb the path: any of them would send
+# the request to `/repos/{owner}/{repo}` itself, whose DELETE deletes the
+# repository.
+_NAME = r"(?!\.\.?(?:[/#]|$))[A-Za-z0-9_.-]+"
 _REF_URL = re.compile(
-    r"^https?://(?:www\.)?github\.com/(?P<owner>[^/\s]+)/(?P<repo>[^/\s]+)"
+    rf"^https?://(?:www\.)?github\.com/(?P<owner>{_NAME})/(?P<repo>{_NAME})"
     r"/(?:issues|pull)/(?P<number>\d+)(?:#issuecomment-(?P<comment>\d+))?$"
 )
-# Neither group may hold a `/`: `a/b/c#1` is not `a` + `b/c`, it is unparseable.
-_REF_QUALIFIED = re.compile(r"^(?P<owner>[^/#\s]+)/(?P<repo>[^/#\s]+)#(?P<number>\d+)$")
+_REF_QUALIFIED = re.compile(rf"^(?P<owner>{_NAME})/(?P<repo>{_NAME})#(?P<number>\d+)$")
 _REF_BARE = re.compile(r"^#?(?P<number>\d+)$")
 _COMMENT_BARE = re.compile(r"^(?P<comment>\d+)$")
 # A pull request review comment, the kind anchored to a line of the diff. It

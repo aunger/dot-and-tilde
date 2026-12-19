@@ -72,8 +72,14 @@ def describe(payload: dict, owner: str, repo: str) -> str:
 
 
 def read_comment(path: str, owner: str, repo: str, comment_id: int, token: str) -> dict:
+    """The comment, or ApiError if the read does not return that comment.
+
+    Its id is checked, not only that an object came back: a delete follows on
+    the strength of this read, so anything else answering the path must not
+    pass for the comment.
+    """
     status, payload = rest.api("GET", path, token, missing_ok=True)
-    if status == 404 or not isinstance(payload, dict):
+    if status == 404 or not isinstance(payload, dict) or payload.get("id") != comment_id:
         raise ApiError(
             404,
             f"comment {comment_id} not found in {owner}/{repo} (already deleted, a pull "
