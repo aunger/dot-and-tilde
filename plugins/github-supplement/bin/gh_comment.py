@@ -21,11 +21,12 @@ Usage
 
 With no flags it reads the comment, so that the default action never deletes.
 `--delete` reads it, then deletes it; with `--dry-run` as well, it reads the
-comment and says what would be deleted. A comment the read finds is reported
-deleted even if the DELETE answers 404, since it is gone either way: the one
-retry of a DELETE whose response was lost answers 404 for a comment the first
-attempt deleted. `--json` prints the comment as GitHub returned it; it
-applies only to a read.
+comment and says what would be deleted. If the DELETE answers 404, which the
+one retry of a DELETE whose response was lost does for a comment the first
+attempt deleted, the comment is read again: it is reported deleted only if
+that read finds it gone, so a 404 that refused the delete does not pass for
+one. `--json` prints the comment as GitHub returned it; it applies only to a
+read.
 
 COMMENT is a comment id, or a comment's URL, which ends `#issuecomment-NNN` on
 an issue or pull request. A bare id means a comment in the repository the
@@ -134,6 +135,7 @@ def main(argv: list[str] | None = None) -> int:
         # repository, which fails, from a comment the DELETE finds gone, which
         # has reached the goal: `api` retries a DELETE whose response was lost,
         # and the retry answers 404 for the comment the first attempt deleted.
+        # A 404 can also refuse a delete, so it is checked with a second read.
         payload = read_comment(path, owner, repo, comment_id, token)
         where = describe(payload, owner, repo)
         described = f"comment {comment_id} on {where}"
@@ -142,7 +144,17 @@ def main(argv: list[str] | None = None) -> int:
             return EXIT_OK
         if args.delete:
             status, _ = rest.api("DELETE", path, token, missing_ok=True)
-            gone = " (it was already gone when the delete answered)" if status == 404 else ""
+            gone = ""
+            if status == 404:
+                status, _ = rest.api("GET", path, token, missing_ok=True)
+                if status != 404:
+                    raise ApiError(
+                        404,
+                        f"HTTP 404: the delete of {described} answered 404, but the comment "
+                        "can still be read, so it was not deleted; check that the token may "
+                        "delete it",
+                    )
+                gone = " (it was already gone when the delete answered)"
             print(f"Deleted {described}{gone}.")
             return EXIT_OK
         if args.json:

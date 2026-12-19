@@ -117,19 +117,39 @@ class TestDelete(unittest.TestCase):
         self.assertNotIn("Deleted", out)
         self.assertEqual(fake.calls, [("GET", PATH)])
 
-    def test_a_404_on_the_delete_after_the_read_found_it_is_success(self):
+    def test_a_404_on_the_delete_is_success_once_a_second_read_finds_it_gone(self):
         """The comment existed a moment ago and is gone now: the goal state."""
-        fake = FakeApi(answers={("DELETE", PATH): (404, {"message": "Not Found"})})
+
+        class GoneAfterDelete(FakeApi):
+            def __call__(self, method, path, token, body=None, **options):
+                if method == "GET" and ("DELETE", PATH) in self.calls:
+                    self.calls.append((method, path))
+                    return settle((404, {"message": "Not Found"}), **options)
+                return super().__call__(method, path, token, body, **options)
+
+        fake = GoneAfterDelete(answers={("DELETE", PATH): (404, {"message": "Not Found"})})
         code, out, err = run([URL, "--delete"], fake)
         self.assertEqual(code, 0, err)
+        self.assertEqual(fake.calls, [("GET", PATH), ("DELETE", PATH), ("GET", PATH)])
         self.assertIn("Deleted comment 123", out)
         self.assertIn("already gone", out)
+
+    def test_a_404_on_the_delete_of_a_comment_still_there_is_a_failure(self):
+        """GitHub can answer 404 for a write it refuses; the comment then remains."""
+        fake = FakeApi(answers={("DELETE", PATH): (404, {"message": "Not Found"})})
+        code, out, err = run([URL, "--delete"], fake)
+        self.assertEqual(code, 1)
+        self.assertNotIn("Deleted", out)
+        self.assertIn("not deleted", err)
 
     def test_a_retried_delete_whose_first_response_was_lost_is_success(self):
         """`api` retries a DELETE once after a 502; the comment the first
         attempt deleted then answers 404, which must not read as a failure."""
         opener = FakeOpener(
-            FakeResponse(200, json.dumps(COMMENT)), http_error(502), http_error(404, "{}")
+            FakeResponse(200, json.dumps(COMMENT)),
+            http_error(502),
+            http_error(404, "{}"),
+            http_error(404, "{}"),
         )
         out, err = io.StringIO(), io.StringIO()
         with patch.object(rest, "_OPENER", opener), patch("time.sleep"):
@@ -137,13 +157,18 @@ class TestDelete(unittest.TestCase):
                 with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                     code = gh_comment.main([URL, "--delete"])
         self.assertEqual(code, 0, err.getvalue())
-        self.assertEqual([method for method, _ in opener.calls], ["GET", "DELETE", "DELETE"])
+        self.assertEqual(
+            [method for method, _ in opener.calls], ["GET", "DELETE", "DELETE", "GET"]
+        )
         self.assertIn("Deleted comment 123", out.getvalue())
 
     def test_a_delete_whose_response_times_out_is_retried(self):
         """The lost response the retry exists for is as often a timeout as a 502."""
         opener = FakeOpener(
-            FakeResponse(200, json.dumps(COMMENT)), TimeoutError("timed out"), http_error(404, "{}")
+            FakeResponse(200, json.dumps(COMMENT)),
+            TimeoutError("timed out"),
+            http_error(404, "{}"),
+            http_error(404, "{}"),
         )
         out, err = io.StringIO(), io.StringIO()
         with patch.object(rest, "_OPENER", opener), patch("time.sleep"):
@@ -151,7 +176,9 @@ class TestDelete(unittest.TestCase):
                 with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                     code = gh_comment.main([URL, "--delete"])
         self.assertEqual(code, 0, err.getvalue())
-        self.assertEqual([method for method, _ in opener.calls], ["GET", "DELETE", "DELETE"])
+        self.assertEqual(
+            [method for method, _ in opener.calls], ["GET", "DELETE", "DELETE", "GET"]
+        )
 
     def test_a_refused_delete_is_reported(self):
         fake = FakeApi(answers={("DELETE", PATH): rest.ApiError(403, "HTTP 403: Forbidden")})
