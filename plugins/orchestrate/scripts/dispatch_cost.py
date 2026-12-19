@@ -9,9 +9,8 @@ cycle that #1011 is about. A cycle's cost can be measured while it runs and not
 afterwards, which is the argument for a checked-in script rather than an ad-hoc
 one: the data is gone by the time anyone thinks to ask.
 
-Follows github-supplement's `link_gh_issues.py` (issue #1000) and
-`update_gh_labels.sh` (issue #710): standard library only, no
-`gh` CLI.
+Follows github-supplement's `gh_issue_link.py` (issue #1000) and
+`gh_label.py` (issue #710): standard library only, no `gh` CLI.
 
 No annotation here is parameterised: a container is the bare `list`, `dict` or
 `tuple`, or one of those `| None`. The file takes no `collections.abc` import

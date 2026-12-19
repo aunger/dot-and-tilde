@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+r"""gh_comment.py: read or delete one GitHub issue or pull request comment via the REST API.
+
+The GitHub MCP tools have no verb for deleting a comment, and no `gh` CLI is
+available in some environments agents run in. This script reads a comment, and
+with `--delete` deletes it, through a plain REST call. It does not post one.
+
+It handles *issue* comments (`/issues/comments/{id}`), which covers pull request
+conversation comments too, since pull requests are issues underneath. It does
+not handle pull request review comments, the ones anchored to a line of the
+diff: those live under `/pulls/comments/{id}`, and a reference to one is refused.
+
+A plain REST call for environments with no `gh` CLI, standard library only. The
+REST plumbing it shares with `gh_issue_link.py` and `gh_label.py` is in
+`_gh_rest.py` beside it.
+
+Usage
+-----
+
+    gh_comment.py COMMENT [--delete] [--dry-run] [--json]
+
+With no flags it reads the comment, so that the default action never deletes.
+`--delete` reads it, then deletes it; with `--dry-run` as well, it reads the
+comment and says what would be deleted. A comment the read finds is reported
+deleted even if the DELETE answers 404, since it is gone either way: the one
+retry of a DELETE whose response was lost answers 404 for a comment the first
+attempt deleted. `--json` prints the comment as GitHub returned it; it
+applies only to a read.
+
+COMMENT is a comment id, or a comment's URL, which ends `#issuecomment-NNN` on
+an issue or pull request. A bare id means a comment in the repository the
+current directory's `origin` remote names, and no other remote; outside a
+repository, with no `origin`, or with `origin` on another host, the script
+refuses and asks for the comment's URL.
+
+Example (bin/ is on the Bash tool's PATH, so the script runs by bare name):
+
+    gh_comment.py \
+        https://github.com/OWNER/REPO/issues/90#issuecomment-4940940270 \
+        --delete
+
+Exit codes:
+    0   the comment was read, or is gone
+    1   it was not (the failure is reported on stderr)
+    2   the command line could not be parsed
+
+Environment variables:
+    GITHUB_TOKEN   Token with permission to delete the comment (you authored
+                   it, or you have write access to the repository). Read access
+                   alone is enough for a read.
+                   Required outside a Claude Code cloud session. In one
+                   (CLAUDE_CODE_REMOTE is "true" and HTTPS_PROXY or
+                   https_proxy is set) it is optional: the session's proxy
+                   supplies the credential, and without a token no
+                   Authorization header is sent.
+"""
+
+import argparse
+import json
+import sys
+
+import _gh_rest as rest
+from _gh_rest import EXIT_FAILED, EXIT_OK, ApiError, parse_comment_ref
+
+
+def describe(payload: dict, owner: str, repo: str) -> str:
+    """Name a comment by its issue and author, as `o/r#45, by login, at <time>`."""
+    issue = str(payload.get("issue_url") or "").rstrip("/").rsplit("/", 1)[-1]
+    where = f"{owner}/{repo}#{issue}" if issue.isdigit() else f"{owner}/{repo}"
+    author = (payload.get("user") or {}).get("login") or "?"
+    return f"{where}, by {author}, at {payload.get('created_at') or '?'}"
+
+
+def read_comment(path: str, owner: str, repo: str, comment_id: int, token: str) -> dict:
+    status, payload = rest.api("GET", path, token, missing_ok=True)
+    if status == 404 or not isinstance(payload, dict):
+        raise ApiError(
+            404,
+            f"comment {comment_id} not found in {owner}/{repo} (already deleted, a pull "
+            "request review comment, or a wrong id or repository)",
+        )
+    return payload
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="gh_comment.py",
+        allow_abbrev=False,
+        description=(
+            "Read or delete one GitHub issue or pull request conversation comment; it does "
+            "not post one. With no flags, read the comment."
+        ),
+        epilog=(
+            "COMMENT is a comment id, which means the repository of the origin remote, or a "
+            "comment's URL, ending #issuecomment-NNN. Pull request review comments are not "
+            "handled."
+        ),
+    )
+    parser.add_argument("comment", metavar="COMMENT", help="the comment's id or URL")
+    parser.add_argument("--delete", action="store_true", help="delete the comment")
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="with --delete, read the comment and say what would be deleted",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="print the comment as GitHub returned it; only without --delete",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.json and args.delete:
+        parser.error("--json applies only to a read, not to --delete")
+
+    started = rest.token_and_ref(args.comment, parse_comment_ref)
+    if started is None:
+        return EXIT_FAILED
+    token, (owner, repo, comment_id) = started
+    path = f"/repos/{owner}/{repo}/issues/comments/{comment_id}"
+
+    try:
+        # Read first, delete second. The read is what tells a wrong id or
+        # repository, which fails, from a comment the DELETE finds gone, which
+        # has reached the goal: `api` retries a DELETE whose response was lost,
+        # and the retry answers 404 for the comment the first attempt deleted.
+        payload = read_comment(path, owner, repo, comment_id, token)
+        where = describe(payload, owner, repo)
+        described = f"comment {comment_id} on {where}"
+        if args.delete and args.dry_run:
+            print(f"Would delete {described}.")
+            return EXIT_OK
+        if args.delete:
+            status, _ = rest.api("DELETE", path, token, missing_ok=True)
+            gone = " (it was already gone when the delete answered)" if status == 404 else ""
+            print(f"Deleted {described}{gone}.")
+            return EXIT_OK
+        if args.json:
+            print(json.dumps(payload, indent=2))
+        else:
+            print(f"Comment {comment_id} on {where}:")
+            print(payload.get("html_url") or "")
+            print()
+            print(payload.get("body") or "")
+        print("Nothing was deleted: pass --delete to delete the comment.", file=sys.stderr)
+        return EXIT_OK
+    except ApiError as error:
+        print(f"Error: {error.message}", file=sys.stderr)
+        return EXIT_FAILED
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -9,20 +9,35 @@ Claude Code adds this plugin's `bin/` to the Bash tool's `PATH`, so each helper 
 Each needs no `gh` CLI, and takes its token from `GITHUB_TOKEN` in the environment, never from the command line.
 Outside a Claude Code cloud session each requires that token.
 In one, where the proxy is present (`CLAUDE_CODE_REMOTE` is `true` and `HTTPS_PROXY` or `https_proxy` is non-empty), each runs without `GITHUB_TOKEN` and sends no `Authorization` header; a token that is set is still sent, and the proxy replaces it.
-There, their 401 and 403 messages do not blame the token: they tell a proxy refusal (a `docs.anthropic.com` `documentation_url`), quoting the proxy's message, from a GitHub refusal, which names the [`github-api-in-session`](#skill) skill.
+There, their 401 and 403 messages do not blame the token: they tell a proxy refusal (a `docs.anthropic.com` `documentation_url`), quoting the proxy's message, from a GitHub refusal, which names the [`github-api-in-session`](#skills) skill.
 
 | Command | What it does |
 | --- | --- |
-| `update_gh_labels.sh OWNER REPO NUMBER [--add L]... [--remove L]...` | Adds and removes specific labels through GitHub's delta endpoints. The MCP tool's `labels` field replaces the whole set, which silently discards labels anyone else applied since it was read. |
-| `link_gh_issues.py add OWNER REPO NUMBER (--blocked-by N \| --parent-of N \| --related N)` | Records an issue dependency, a sub-issue or a related link. |
-| `delete_gh_comment.sh OWNER REPO COMMENT_ID` | Deletes one issue or PR comment, which the MCP tools have no verb for. |
+| `gh_issue_link.py ISSUE [--RELATION [X]...]... [--no-RELATION X...]...` | Reads and writes an issue's links. With no flags it reads all of them, which `GET /issues/{n}` does not list and `gh issue view` cannot read in a session. The relations are named for GitHub's REST collections: `--blocked_by`, `--blocking`, `--sub_issues`, `--parent` and `--relates_to`. A relation flag with values adds them, with `--no-` in front removes them, and with no values reads that relation. |
+| `gh_label.py ISSUE [--labels [L]...]... [--no-labels L...]...` | Reads an issue's or pull request's labels, and adds and removes specific ones through GitHub's delta endpoints. The MCP tool's `labels` field replaces the whole set, which silently discards labels anyone else applied since it was read. |
+| `gh_comment.py COMMENT [--delete]` | Reads one issue or PR conversation comment, or with `--delete` deletes it, which the MCP tools have no verb for. It does not post one. |
 
-Each script's header documents its arguments and exit codes.
+Each takes the thing it acts on first, and with no flags reads it; `--dry-run` previews a write, and `--json` prints a read as GitHub returned it.
+`ISSUE` is `123`, `#123`, `owner/repo#123` or a github.com URL, and a bare number resolves against the `origin` remote of the current directory's repository.
+Quote `#123` in a shell, where it otherwise starts a comment.
+Each script's header documents its arguments and exit codes, and `--help` lists its flags.
+The three share `bin/_gh_rest.py`, a module beside them that is not a command.
 
-## Skill
+## Skills
 
-[`github-api-in-session`](skills/github-api-in-session/SKILL.md) records how GitHub's REST API behaves inside a Claude Code cloud session: how to tell whether the proxy is present; that it replaces `GITHUB_TOKEN` with its own credential, so a write lands as that credential's account; how to tell the proxy's refusals from GitHub's; what the issue-relationship endpoints accept; and how to move an issue to another repository.
-An agent loads it on demand, when a GitHub call fails or before it writes issue links, so sessions that never need it pay nothing for it.
+| Skill | What it does |
+| --- | --- |
+| [`link`](skills/link/SKILL.md) | Runs `gh_issue_link.py` with its arguments unchanged: `/link 91` reads #91's links, and `/link 1 --sub 2 3 --no-rel 4` writes some. |
+| [`label`](skills/label/SKILL.md) | Runs `gh_label.py` the same way. |
+| [`comment`](skills/comment/SKILL.md) | Runs `gh_comment.py` the same way. It reads or deletes a comment, and cannot post one. |
+| [`github-api-in-session`](skills/github-api-in-session/SKILL.md) | Records how GitHub's REST API behaves inside a Claude Code cloud session (see below). |
+
+A person or an agent can invoke the first three.
+Each makes one Bash call to its script by bare name, with every argument quoted so that `#2` reaches the script as text.
+An agent that can run Bash saves a round trip by calling the script directly.
+
+`github-api-in-session` covers how to tell whether the proxy is present; that it replaces `GITHUB_TOKEN` with its own credential, so a write lands as that credential's account; how to tell the proxy's refusals from GitHub's; how to read an issue's links, and what the issue-relationship endpoints accept; and how to move an issue to another repository.
+An agent loads it on demand, when a GitHub call fails or before it reads or writes issue links, so sessions that never need it pay nothing for it.
 A project that installs the plugin needs no copy of these findings in its own files.
 
 ## Hooks
