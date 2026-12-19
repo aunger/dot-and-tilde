@@ -858,6 +858,7 @@ class TestOrchestratorGuardCoverage(unittest.TestCase):
             "git ls-remote origin",
             "gh_label.py o/r#7 --no-labels orchestrate --labels orchestrating",
             'gh_label.py o/r#7 --labels "changes requested"',
+            "gh_label.py o/r#7 --no-labels 'changes requested' --labels 'changes done'",
             "gh_label.py o/r#7",
             "python3 "
             + self.ROOT

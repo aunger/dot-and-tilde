@@ -133,10 +133,11 @@ If the ID is no longer available or resumption fails, spawn a replacement with t
 ## Labels
 
 Apply every transition table in this document with the label script, one call per row, every "Remove" entry as a value of `--no-labels` and every "Add" entry as a value of `--labels`.
+Single-quote every label, as below: several are two words (`changes requested`, `changes done`, `verification needed`), and each flag takes any number of labels, so an unquoted `changes done` is two labels, `changes` and `done`, and the call still exits 0.
 The script comes from the github-supplement plugin, which this plugin depends on; Claude Code puts that plugin's `bin/` on the Bash tool's `PATH`, so it runs by bare name:
 
 ```text
-gh_label.py {owner}/{repo}#{issue-or-PR number} --no-labels orchestrate --labels orchestrating
+gh_label.py {owner}/{repo}#{issue-or-PR number} --no-labels 'changes requested' --labels 'changes done'
 ```
 
 It calls GitHub's delta label endpoints, so a transition never touches a label outside its own row.
