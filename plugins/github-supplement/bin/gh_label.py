@@ -73,11 +73,16 @@ Environment variables:
 
 import argparse
 import json
+import os
 import sys
 import urllib.parse
 
-import _gh_rest as rest
-from _gh_rest import EXIT_FAILED, EXIT_OK, ApiError, parse_ref
+# _gh_rest.py sits beside this script. Python puts the script's directory on
+# sys.path only by default: PYTHONSAFEPATH, -P and -I leave it off.
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+
+import _gh_rest as rest  # noqa: E402
+from _gh_rest import EXIT_FAILED, EXIT_OK, ApiError, parse_ref  # noqa: E402
 
 def unique(values) -> list[str]:
     """`values` in the order first given, each once."""

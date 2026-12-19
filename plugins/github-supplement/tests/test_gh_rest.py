@@ -855,6 +855,29 @@ class TestFailureLines(unittest.TestCase):
         self.assertEqual(line, "HTTP 404: Not Found")
 
 
+class TestImportFromAnywhere(unittest.TestCase):
+    """Each helper finds `_gh_rest` beside it even when Python leaves the
+    script's directory off `sys.path`."""
+
+    def test_each_helper_starts_under_safe_path_and_isolated_mode(self):
+        for script in ("gh_issue_link.py", "gh_label.py", "gh_comment.py"):
+            path = os.path.join(BIN, script)
+            for command, env in (
+                ([sys.executable, path, "--help"], {"PYTHONSAFEPATH": "1"}),
+                ([sys.executable, "-I", path, "--help"], {}),
+            ):
+                with self.subTest(script=script, command=command[1]):
+                    done = subprocess.run(
+                        command,
+                        cwd=tempfile.gettempdir(),
+                        env={**os.environ, **env},
+                        capture_output=True,
+                        text=True,
+                        timeout=30,
+                    )
+                    self.assertEqual(done.returncode, 0, done.stderr)
+
+
 class TestStandardLibraryOnly(unittest.TestCase):
     """The helpers promise standard library only; nothing else enforced it.
 

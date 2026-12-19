@@ -1,8 +1,9 @@
 """_gh_rest.py: the code github-supplement's helpers share.
 
 `gh_issue_link.py`, `gh_label.py` and `gh_comment.py` import this module from
-the directory they sit in: Python puts a script's own directory on `sys.path`,
-so the import works when a script runs by bare name from `PATH`. The module is
+the directory they sit in, which each puts on `sys.path` itself, so the import
+works however the script is run: by bare name from `PATH`, by path, or under
+PYTHONSAFEPATH, `-P` or `-I`. The module is
 not executable, so it is not a command.
 
 It holds the REST plumbing (`api`, with its one retry, its refusal of
