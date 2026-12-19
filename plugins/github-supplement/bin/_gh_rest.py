@@ -155,7 +155,7 @@ EXIT_FAILED = 1
 # repository.
 _NAME = r"(?!\.\.?(?:[/#]|$))[A-Za-z0-9_.-]+"
 _REF_URL = re.compile(
-    rf"^https?://(?:www\.)?github\.com/(?P<owner>{_NAME})/(?P<repo>{_NAME})"
+    rf"^https?://(?i:(?:www\.)?github\.com)/(?P<owner>{_NAME})/(?P<repo>{_NAME})"
     r"/(?:issues|pull)/(?P<number>\d+)(?:#issuecomment-(?P<comment>\d+))?$"
 )
 _REF_QUALIFIED = re.compile(rf"^(?P<owner>{_NAME})/(?P<repo>{_NAME})#(?P<number>\d+)$")
@@ -240,11 +240,16 @@ def parse_comment_ref(ref: str) -> tuple[str, str, int]:
 # session's git proxy, on the loopback interface, whose path ends
 # /git/OWNER/REPO. Any other remote is refused rather than guessed at: a
 # guessed repository can be the wrong one, and a write there reports success.
-_REMOTE_TAIL = r"(?P<owner>[^/:\s]+)/(?P<repo>[^/\s]+?)(?:\.git)?$"
+# git keeps a remote as typed, so the host may be in any case, carry a port
+# (GitHub serves ssh on ssh.github.com:443 too), and the path a trailing `/`.
+_REMOTE_TAIL = rf"(?P<owner>{_NAME})/(?P<repo>{_NAME}?)(?:\.git)?/?$"
+_GITHUB_HOST = r"(?i:github\.com)(?::\d+)?"
 _REMOTE_URLS = (
-    re.compile(r"^https://(?:[^@/\s]+@)?github\.com/" + _REMOTE_TAIL),
-    re.compile(r"^git@github\.com:" + _REMOTE_TAIL),
-    re.compile(r"^ssh://git@github\.com/" + _REMOTE_TAIL),
+    re.compile(r"^https://(?:[^@/\s]+@)?" + _GITHUB_HOST + "/" + _REMOTE_TAIL),
+    re.compile(r"^[A-Za-z0-9_.-]+@(?i:github\.com):" + _REMOTE_TAIL),
+    re.compile(
+        r"^ssh://[A-Za-z0-9_.-]+@(?i:(?:ssh\.)?github\.com)(?::\d+)?/" + _REMOTE_TAIL
+    ),
     re.compile(
         r"^https?://(?:[^@/\s]+@)?(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?"
         r"(?:/[^\s]*)?/git/" + _REMOTE_TAIL

@@ -101,6 +101,11 @@ class TestParseRef(unittest.TestCase):
         with self.assertRaises(ValueError):
             rest.parse_ref("a/b/c#1", OWNER, REPO)
 
+    def test_the_host_of_a_url_is_matched_in_any_case(self):
+        self.assertEqual(
+            rest.parse_ref("https://GitHub.com/octo/other/issues/7"), ("octo", "other", 7)
+        )
+
     def test_a_url_on_another_host_is_rejected(self):
         """API_ROOT is github.com, so another host's #7 is a different issue."""
         for ref in (
@@ -208,8 +213,18 @@ ACCEPTED_REMOTES = (
     "http://local_proxy@127.0.0.1:41297/git/octo/other",
     "http://127.0.0.1:41297/git/octo/other.git",
     "http://localhost:8080/git/octo/other",
+    "https://github.com/octo/other/",
+    "https://github.com/octo/other.git/",
+    "https://GitHub.com/octo/other.git",
+    "git@github.com:octo/other/",
+    "org-123@github.com:octo/other.git",
+    "ssh://git@github.com:22/octo/other.git",
+    "ssh://git@ssh.github.com:443/octo/other.git",
 )
 REFUSED_REMOTES = (
+    "https://github.com/octo/other?x",
+    "https://github.com/octo/other#x",
+    "https://github.com/octo/..",
     "https://gitlab.com/octo/other.git",
     "https://github.example.com/octo/other.git",
     "git@gitlab.com:octo/other.git",
