@@ -4,6 +4,17 @@
       "mcp__claude-code-remote__send_later"
     ]
   },
+  "extraKnownMarketplaces": {
+    "ersatz": {
+      "source": {
+        "source": "github",
+        "repo": "aunger/ersatz"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "ersatz@ersatz": true
+  },
   "attribution": {
     "commit": "",
     "pr": "",

@@ -10,6 +10,7 @@ A Claude Code plugin marketplace of personal development tooling.
 | [`agent-citizenship`](plugins/agent-citizenship/README.md) | Skills for any project: `code-edit` for editing code, `pr-creation` for opening a pull request, `writing` for issue descriptions and comments. A project's `CLAUDE.md` or `AGENTS.md` names them and adds its own commands and files. |
 
 The `ersatz` plugin, lightly modified copies of tools built into Claude Code, moved to [aunger/ersatz](https://github.com/aunger/ersatz).
+This repository's `.claude/settings.json` declares that marketplace and enables the plugin for sessions on a computer. Cloud sessions don't install plugins declared there (see Installing).
 
 The plugins were written in [aunger/gallery-button-for-pixel-camera](https://github.com/aunger/gallery-button-for-pixel-camera) (GB4PC).
 A bare issue number such as `#748` in their code and comments is a GB4PC issue, not one of this repository's; Markdown that GitHub renders spells such references out in full, as `aunger/gallery-button-for-pixel-camera#748`.
