@@ -77,7 +77,7 @@ DELETE /issues/998/sub_issue {#986, not a sub-issue}    -> 403
 DELETE /issues/998/sub_issue {#999, really a sub-issue} -> 200
 ```
 
-`link_gh_issues.py` treats the same wording as "the link or issue the request names does not exist".
+`link_gh_issues.py` treated the same wording as "the link or issue the request names does not exist"; `gh_issue_link.py`, which replaced it, names that cause first only for this 403 on a blocking-link or sub-issue `DELETE`.
 No `POST` that drew this 403 has been probed.
 
 Both families are writable from a session, confirmed by add, read-back, remove and re-add cycles (recorded in #90).
