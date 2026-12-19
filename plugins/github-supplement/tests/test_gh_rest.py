@@ -7,6 +7,7 @@ Each helper's own tests cover only what that helper adds.
 
 import argparse
 import ast
+import http.client
 import io
 import json
 import os
@@ -656,6 +657,56 @@ class TestRetryLoop(unittest.TestCase):
             with self.assertRaises(rest.ApiError) as caught:
                 rest.api("GET", "/repos/o/r/issues/1", "t")
         self.assertIn("rate-limiting", caught.exception.message)
+
+
+class TestLostResponses(unittest.TestCase):
+    """A timeout or dropped connection after sending is not a URLError, and
+    must be retried and reported like one rather than escape as a traceback."""
+
+    LOST = (
+        lambda: TimeoutError("timed out"),
+        lambda: http.client.RemoteDisconnected("Remote end closed connection without response"),
+        lambda: ConnectionResetError(104, "Connection reset by peer"),
+    )
+
+    def test_a_lost_response_to_a_get_or_delete_is_retried(self):
+        for lost in self.LOST:
+            for method in ("GET", "DELETE"):
+                with self.subTest(error=type(lost()).__name__, method=method):
+                    opener = FakeOpener(lost(), FakeResponse(200, '{"id": 1}'))
+                    with patch.object(rest, "_OPENER", opener), patch("time.sleep"):
+                        self.assertEqual(
+                            rest.api(method, "/repos/o/r/issues/1", "t"), (200, {"id": 1})
+                        )
+                    self.assertEqual(len(opener.calls), 2)
+
+    def test_a_response_lost_twice_is_reported_not_raised_raw(self):
+        for lost in self.LOST:
+            with self.subTest(error=type(lost()).__name__):
+                opener = FakeOpener(lost(), lost())
+                with patch.object(rest, "_OPENER", opener), patch("time.sleep"):
+                    with self.assertRaises(rest.ApiError) as caught:
+                        rest.api("DELETE", "/repos/o/r/issues/comments/1", "t")
+                self.assertEqual(caught.exception.status, 0)
+                self.assertIn("was lost", caught.exception.message)
+                self.assertNotIn("unknown", caught.exception.message)
+
+    def test_a_lost_response_to_a_post_is_not_retried_and_says_the_outcome_is_unknown(self):
+        opener = FakeOpener(TimeoutError("timed out"))
+        with patch.object(rest, "_OPENER", opener), patch("time.sleep"):
+            with self.assertRaises(rest.ApiError) as caught:
+                rest.api("POST", "/repos/o/r/issues/1/labels", "t", {"labels": ["x"]})
+        self.assertEqual(len(opener.calls), 1)
+        self.assertIn("whether it took effect is unknown", caught.exception.message)
+
+    def test_a_body_cut_short_is_retried(self):
+        class ShortBody(FakeResponse):
+            def read(self):
+                raise http.client.IncompleteRead(b"{", 10)
+
+        opener = FakeOpener(ShortBody(200), FakeResponse(200, '{"id": 1}'))
+        with patch.object(rest, "_OPENER", opener), patch("time.sleep"):
+            self.assertEqual(rest.api("GET", "/repos/o/r/issues/1", "t"), (200, {"id": 1}))
 
 
 class TestRetriedMethods(unittest.TestCase):

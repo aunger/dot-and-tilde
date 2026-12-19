@@ -17,6 +17,7 @@ Standard library only.
 
 import argparse
 import dataclasses
+import http.client
 import json
 import os
 import re
@@ -543,10 +544,24 @@ def api(
                 missing_hint=missing_hint,
             ) from error
         except urllib.error.URLError as error:
+            # Raised before the request was sent, so it took no effect.
             if attempt < attempts - 1:
                 time.sleep(RETRY_DELAY_SECONDS)
                 continue
             raise ApiError(0, f"could not reach {API_ROOT}: {error.reason}") from error
+        except (http.client.HTTPException, OSError) as error:
+            # Raised once the request was sent, while awaiting or reading the
+            # response: a timeout, a dropped connection, a short body. urllib
+            # wraps none of these in URLError. The request may have taken
+            # effect, which is why a DELETE's retry can find its target gone.
+            if attempt < attempts - 1:
+                time.sleep(RETRY_DELAY_SECONDS)
+                continue
+            unknown = "" if method in IDEMPOTENT_METHODS else "; whether it took effect is unknown"
+            raise ApiError(
+                0,
+                f"the response from {API_ROOT} was lost ({type(error).__name__}: {error}){unknown}",
+            ) from error
     raise AssertionError("unreachable")
 
 

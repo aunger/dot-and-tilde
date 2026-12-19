@@ -140,6 +140,19 @@ class TestDelete(unittest.TestCase):
         self.assertEqual([method for method, _ in opener.calls], ["GET", "DELETE", "DELETE"])
         self.assertIn("Deleted comment 123", out.getvalue())
 
+    def test_a_delete_whose_response_times_out_is_retried(self):
+        """The lost response the retry exists for is as often a timeout as a 502."""
+        opener = FakeOpener(
+            FakeResponse(200, json.dumps(COMMENT)), TimeoutError("timed out"), http_error(404, "{}")
+        )
+        out, err = io.StringIO(), io.StringIO()
+        with patch.object(rest, "_OPENER", opener), patch("time.sleep"):
+            with patch.dict(os.environ, {"GITHUB_TOKEN": "t"}):
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    code = gh_comment.main([URL, "--delete"])
+        self.assertEqual(code, 0, err.getvalue())
+        self.assertEqual([method for method, _ in opener.calls], ["GET", "DELETE", "DELETE"])
+
     def test_a_refused_delete_is_reported(self):
         fake = FakeApi(answers={("DELETE", PATH): rest.ApiError(403, "HTTP 403: Forbidden")})
         code, _, err = run([URL, "--delete"], fake)
