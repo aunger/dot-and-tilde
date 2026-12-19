@@ -6,7 +6,8 @@ They cover what's omitted or tricky in those routes, and how GitHub's web APIs b
 ## Helpers on `PATH`
 
 Claude Code adds this plugin's `bin/` to the Bash tool's `PATH`, so each helper runs by bare name.
-Each needs no `gh` CLI, and takes its token from `GITHUB_TOKEN` in the environment, never from the command line.
+Each needs Python 3.10 or later, and no `gh` CLI, and takes its token from `GITHUB_TOKEN` in the environment, never from the command line.
+The read-back hook's `scripts/verify_github_write.py` needs Python 3.10 too.
 Outside a Claude Code cloud session each requires that token.
 In one, where the proxy is present (`CLAUDE_CODE_REMOTE` is `true` and `HTTPS_PROXY` or `https_proxy` is non-empty), each runs without `GITHUB_TOKEN` and sends no `Authorization` header; a token that is set is still sent, and the proxy replaces it.
 There, their 401 and 403 messages do not blame the token: they tell a proxy refusal (a `docs.anthropic.com` `documentation_url`), quoting the proxy's message, from a GitHub refusal, which names the [`github-api-in-session`](#skills) skill.
