@@ -49,7 +49,8 @@ for `owner/repo#N`. In a shell `#123` starts a comment unless quoted, so write
 `123` or `'#123'`.
 
 Removing a label that is not on the issue is reported and treated as success:
-the goal state, the label being absent, is already met. A read says on stderr
+the goal state, the label being absent, is already met. `--dry-run` reads the
+labels and previews each change against them, writing nothing. A read says on stderr
 that nothing was written, so labels the shell dropped do not pass for a write.
 `--json` prints the labels as GitHub returned them; it applies only to a call
 that writes nothing.
@@ -87,10 +88,19 @@ def quoted(labels: list[str]) -> str:
     return ", ".join(f"'{label}'" for label in labels)
 
 
-def remove_label(base: str, slug: str, label: str, token: str, dry_run: bool) -> bool:
-    """Remove one label. A 404 means it was already absent, which is the goal."""
-    if dry_run:
-        print(f"Would remove label '{label}' from {slug}.")
+def remove_label(
+    base: str, slug: str, label: str, token: str, current: set[str] | None
+) -> bool:
+    """Remove one label. A 404 means it was already absent, which is the goal.
+
+    `current` is the issue's labels as a dry run read them, or None for a real
+    run.
+    """
+    if current is not None:
+        if label in current:
+            print(f"Would remove label '{label}' from {slug}.")
+        else:
+            print(f"Label '{label}' already absent from {slug}.")
         return True
     try:
         status, _ = rest.api(
@@ -109,9 +119,15 @@ def remove_label(base: str, slug: str, label: str, token: str, dry_run: bool) ->
     return True
 
 
-def add_labels(base: str, slug: str, labels: list[str], token: str, dry_run: bool) -> bool:
-    """Add every label in one POST, which adds to the set and never replaces it."""
-    if dry_run:
+def add_labels(
+    base: str, slug: str, labels: list[str], token: str, current: set[str] | None
+) -> bool:
+    """Add every label in one POST, which adds to the set and never replaces it.
+
+    `current` is as for `remove_label`; a dry run has read it, so the issue
+    exists.
+    """
+    if current is not None:
         print(f"Would add labels {quoted(labels)} to {slug}.")
         return True
     try:
@@ -129,16 +145,27 @@ def add_labels(base: str, slug: str, labels: list[str], token: str, dry_run: boo
     return True
 
 
-def read_labels(base: str, slug: str, token: str, as_json: bool) -> bool:
+def fetch_labels(base: str, slug: str, token: str) -> list | None:
+    """The issue's labels as GitHub returns them, or None after reporting why not."""
     try:
-        labels = rest.paged(f"{base}/labels", token, missing_ok=False, listing="labels")
+        return rest.paged(f"{base}/labels", token, missing_ok=False, listing="labels")
     except ApiError as error:
         print(f"Error: reading the labels of {slug}: {error.message}", file=sys.stderr)
+        return None
+
+
+def label_names(labels: list) -> list[str]:
+    return [str(label.get("name")) for label in labels if isinstance(label, dict)]
+
+
+def read_labels(base: str, slug: str, token: str, as_json: bool) -> bool:
+    labels = fetch_labels(base, slug, token)
+    if labels is None:
         return False
     if as_json:
         print(json.dumps({"issue": slug, "labels": labels}, indent=2))
         return True
-    names = [str(label.get("name")) for label in labels if isinstance(label, dict)]
+    names = label_names(labels)
     if not names:
         print(f"{slug} labels: none")
         return True
@@ -211,11 +238,20 @@ def main(argv: list[str] | None = None) -> int:
     slug = f"{owner}/{repo}#{number}"
     base = f"/repos/{owner}/{repo}/issues/{number}"
 
+    # A dry run reads the labels it previews against, so that its preview,
+    # and its exit code for an issue that cannot be read, match the real run.
+    current = None
+    if args.dry_run and (adds or removes):
+        labels = fetch_labels(base, slug, token)
+        if labels is None:
+            return EXIT_FAILED
+        current = set(label_names(labels))
+
     ok = True
     for label in removes:
-        ok = remove_label(base, slug, label, token, args.dry_run) and ok
+        ok = remove_label(base, slug, label, token, current) and ok
     if adds:
-        ok = add_labels(base, slug, adds, token, args.dry_run) and ok
+        ok = add_labels(base, slug, adds, token, current) and ok
     if reads:
         ok = read_labels(base, slug, token, args.json) and ok
     if not adds and not removes:

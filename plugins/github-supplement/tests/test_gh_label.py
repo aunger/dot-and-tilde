@@ -259,12 +259,27 @@ class TestRead(unittest.TestCase):
 
 class TestDryRun(unittest.TestCase):
     def test_dry_run_writes_nothing_but_reports_each_change(self):
-        fake = FakeApi()
+        fake = FakeApi(labels=["x"])
         code, out, err = run([ISSUE, "--no-labels", "x", "--labels", "y", "--dry-run"], fake)
         self.assertEqual(code, 0, err)
-        self.assertEqual(fake.calls, [])
+        self.assertEqual(fake.writes(), [])
         self.assertIn(f"Would remove label 'x' from {ISSUE}.", out)
         self.assertIn(f"Would add labels 'y' to {ISSUE}.", out)
+
+    def test_dry_run_previews_an_absent_label_as_the_real_run_reports_it(self):
+        fake = FakeApi(labels=["bug"])
+        code, out, err = run([ISSUE, "--no-labels", "x", "--dry-run"], fake)
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"Label 'x' already absent from {ISSUE}.", out)
+        self.assertNotIn("Would remove", out)
+
+    def test_dry_run_on_an_issue_that_cannot_be_read_fails_as_the_real_run_does(self):
+        fake = FakeApi(answers={("GET", f"{BASE}/labels"): (404, {"message": "Not Found"})})
+        code, out, err = run([ISSUE, "--no-labels", "x", "--labels", "y", "--dry-run"], fake)
+        self.assertEqual(code, 1)
+        self.assertNotIn("Would", out)
+        self.assertEqual(fake.writes(), [])
+        self.assertIn("labels are unknown", err)
 
 
 if __name__ == "__main__":
