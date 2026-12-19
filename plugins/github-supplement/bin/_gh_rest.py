@@ -373,7 +373,8 @@ def _describe_failure(
     as "HTTP 404: HTTP 404".
 
     `forbidden_hint` is the caller's likelier cause for GitHub's 403 "Resource
-    not accessible by integration", which GitHub also answers for causes that
+    not accessible by integration" (or "... by personal access token", for a
+    fine-grained token), which GitHub also answers for causes that
     are not a permission: a DELETE of a blocking link or sub-issue that is not
     there, or a related link to another owner's issue. Only the caller knows
     which request it made, so with no hint the 403 is a refused permission.
@@ -418,7 +419,7 @@ def _describe_failure(
     elif (
         status in (401, 403)
         and forbidden_hint
-        and "not accessible by integration" in message.lower()
+        and "resource not accessible by" in message.lower()
     ):
         if in_session:
             check = f"note that {session_refusal(payload)}"

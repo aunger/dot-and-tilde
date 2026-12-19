@@ -421,6 +421,14 @@ class TestSessionRefusals(unittest.TestCase):
         self.assertLess(line.index("does not exist"), line.index("issues: write"))
         self.assertNotIn("proxy", line)
 
+    def test_a_hint_explains_the_403_whichever_credential_drew_it(self):
+        """A GitHub App's token reads "...by integration", a fine-grained
+        personal access token's "...by personal access token"."""
+        for message in (NOT_ACCESSIBLE, "Resource not accessible by personal access token"):
+            with self.subTest(message=message):
+                line = self.describe(403, message, GITHUB_DOCS, env={}, hint=HINT)
+                self.assertLess(line.index("does not exist"), line.index("issues: write"))
+
     def test_a_hint_explains_only_githubs_ambiguous_403(self):
         """Another 403 message, or another status, is not what the hint is about."""
         for status, message in ((403, "Must have admin rights to Repository."), (404, "Not Found")):
