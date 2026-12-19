@@ -97,6 +97,19 @@ class TestRemove(unittest.TestCase):
         self.assertIn("HTTP 403", err)
         self.assertIn(("POST", f"{BASE}/labels", {"labels": ["y"]}), fake.calls)
 
+    def test_a_removal_that_keeps_failing_with_5xx_is_a_failure(self):
+        """Through the real `api`: two 500s are an error, not a removed label."""
+        body = '{"message": "Server Error"}'
+        opener = FakeOpener(http_error(500, body), http_error(500, body))
+        out, err = io.StringIO(), io.StringIO()
+        with patch.object(rest, "_OPENER", opener), patch("time.sleep"):
+            with patch.dict(os.environ, {"GITHUB_TOKEN": "t"}):
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    code = gh_label.main([ISSUE, "--no-labels", "x"])
+        self.assertEqual(code, 1)
+        self.assertNotIn("Removed", out.getvalue())
+        self.assertIn("HTTP 500: Server Error", err.getvalue())
+
     def test_a_refused_removal_is_reported_as_a_permission_not_a_missing_link(self):
         """GitHub answers 404 for a missing label, so a 403 here is the permission.
 

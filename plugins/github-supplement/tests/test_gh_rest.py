@@ -606,6 +606,19 @@ class TestRetryLoop(unittest.TestCase):
         self.assertEqual(len(opener.calls), 2)
         self.assertEqual(slept.call_args[0][0], rest.RETRY_DELAY_SECONDS)
 
+    def test_a_5xx_that_persists_after_its_retry_raises(self):
+        """Returning the status instead would let every removal report success."""
+        for method in ("GET", "DELETE"):
+            with self.subTest(method=method):
+                body = '{"message": "Server Error"}'
+                opener = FakeOpener(http_error(500, body), http_error(500, body))
+                with patch.object(rest, "_OPENER", opener), patch("time.sleep"):
+                    with self.assertRaises(rest.ApiError) as caught:
+                        rest.api(method, "/repos/o/r/issues/1/labels/x", "t")
+                self.assertEqual(caught.exception.status, 500)
+                self.assertIn("Server Error", caught.exception.message)
+                self.assertEqual(len(opener.calls), 2)
+
     def test_a_spent_quota_resetting_in_an_hour_is_not_slept_through(self):
         headers = {
             "X-RateLimit-Remaining": "0",

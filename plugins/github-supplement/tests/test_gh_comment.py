@@ -180,6 +180,21 @@ class TestDelete(unittest.TestCase):
             [method for method, _ in opener.calls], ["GET", "DELETE", "DELETE", "GET"]
         )
 
+    def test_a_delete_that_keeps_failing_with_5xx_is_a_failure(self):
+        """Through the real `api`: two 500s are an error, not a deleted comment."""
+        body = '{"message": "Server Error"}'
+        opener = FakeOpener(
+            FakeResponse(200, json.dumps(COMMENT)), http_error(500, body), http_error(500, body)
+        )
+        out, err = io.StringIO(), io.StringIO()
+        with patch.object(rest, "_OPENER", opener), patch("time.sleep"):
+            with patch.dict(os.environ, {"GITHUB_TOKEN": "t"}):
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    code = gh_comment.main([URL, "--delete"])
+        self.assertEqual(code, 1)
+        self.assertNotIn("Deleted", out.getvalue())
+        self.assertIn("HTTP 500: Server Error", err.getvalue())
+
     def test_a_refused_delete_is_reported(self):
         fake = FakeApi(answers={("DELETE", PATH): rest.ApiError(403, "HTTP 403: Forbidden")})
         code, _, err = run([URL, "--delete"], fake)
