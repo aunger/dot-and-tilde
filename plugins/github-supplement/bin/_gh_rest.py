@@ -648,6 +648,19 @@ def token_from_env() -> str | None:
     return token
 
 
+def tolerate_unencodable_output() -> None:
+    """Escape what the console cannot encode, rather than raise mid-run.
+
+    A label, title or comment body can hold an emoji, which a cp1252 console
+    (a Windows pipe before Python 3.15) cannot encode; raising there would
+    report a write that landed, or stop one half-done, as a failure.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(errors="backslashreplace")
+
+
 def token_and_ref(ref: str, parse) -> tuple[str, tuple[str, str, int]] | None:
     """The token and `parse(ref)`, or None after saying why either is missing.
 

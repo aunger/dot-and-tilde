@@ -219,6 +219,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    rest.tolerate_unencodable_output()
     parser = build_parser()
     args = parser.parse_args(argv)
     ops = args.ops or []

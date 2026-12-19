@@ -12,6 +12,8 @@ import io
 import json
 import os
 import stat
+import subprocess
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -268,6 +270,25 @@ class TestRead(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(json.loads(out), {"issue": ISSUE, "labels": [{"name": "bug"}]})
         self.assertIn("Nothing was written", err)
+
+
+class TestUnencodableOutput(unittest.TestCase):
+    def test_a_label_the_console_cannot_encode_does_not_fail_the_write(self):
+        """On a cp1252 stdout an emoji label is escaped, not raised after the POST."""
+        program = (
+            "import sys; sys.path.insert(0, sys.argv[1]);"
+            "import _gh_rest as rest, gh_label;"
+            "rest.api = lambda *a, **k: (200, []);"
+            "sys.exit(gh_label.main(['o/r#7', '--labels', '\\U0001f41b bug']))"
+        )
+        done = subprocess.run(
+            [sys.executable, "-c", program, BIN],
+            env={**os.environ, "PYTHONIOENCODING": "cp1252", "GITHUB_TOKEN": "t"},
+            capture_output=True,
+            timeout=30,
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn(b"Added labels", done.stdout)
 
 
 class TestDryRun(unittest.TestCase):
