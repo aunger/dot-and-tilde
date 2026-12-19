@@ -85,6 +85,8 @@ Symmetry is not evidence.
    Write the link with `gh_issue_link.py`, from the github-supplement plugin this plugin depends on (on `PATH`, so it runs by bare name), which resolves each issue number to the database id the endpoint wants, sends the `Content-Type` header an agent proxy requires, and takes the token from the environment rather than naming it in the command (which a sandbox guard around a worktree-isolated agent refuses):
    `gh_issue_link.py {owner}/{repo}#{parent issue number} --blocked_by {new issue number}`
    where `{parent issue number}` is the issue this PR resolves and `{new issue number}` is the issue for this item (from 3a and 3b, or the one recorded in step 2).
+   Write every issue number bare, as `57`, never `#57`: the shell drops an unquoted `#57` as a comment, and the script, given a flag with no values, only reads, says on stderr that nothing was written, and still exits 0.
+   Treat a call that says nothing was written as failed, here and in 3d and 4c.
    If this PR resolves no issue, there is nothing to link: state the blocking relationship in plain text in the new issue's description and skip 3d.
    A link already in place is reported and counts as success.
    Only if the call fails for a reason other than the dependency already existing, state the relationship in plain text in the new issue's description (for example, "Blocks PR #{number}") and skip the formal link without failing.
