@@ -23,9 +23,11 @@ With no flags it reads the comment, so that the default action never deletes.
 `--delete` reads it, then deletes it; with `--dry-run` as well, it reads the
 comment and says what would be deleted. If the DELETE answers 404, which the
 one retry of a DELETE whose response was lost does for a comment the first
-attempt deleted, the comment is read again: it is reported deleted only if
-that read finds it gone, so a 404 that refused the delete does not pass for
-one. `--json` prints the comment as GitHub returned it; it applies only to a
+attempt deleted, the comment is read again, and once more after a pause if
+that read still finds it: it is reported deleted only if a read finds it
+gone, so a 404 that refused the delete does not pass for one. If that read
+itself fails, the error says the delete answered 404 and could not be
+confirmed. `--json` prints the comment as GitHub returned it; it applies only to a
 read.
 
 COMMENT is a comment id, or a comment's URL, which ends `#issuecomment-NNN` on
@@ -60,6 +62,7 @@ import argparse
 import json
 import os
 import sys
+import time
 
 # _gh_rest.py sits beside this script. Python puts the script's directory on
 # sys.path only by default: PYTHONSAFEPATH, -P and -I leave it off.
@@ -92,6 +95,22 @@ def read_comment(path: str, owner: str, repo: str, comment_id: int, token: str) 
             "request review comment, or a wrong id or repository)",
         )
     return payload
+
+
+def still_readable(path: str, token: str) -> bool:
+    """Whether the comment can still be read, after its DELETE answered 404.
+
+    A read just after a delete can be served from a replica that has not seen
+    it yet, so a read that still finds the comment is tried once more after a
+    pause before the delete is called refused.
+    """
+    for attempt in range(2):
+        status, _ = rest.api("GET", path, token, missing_ok=True)
+        if status == 404:
+            return False
+        if attempt == 0:
+            time.sleep(rest.RETRY_DELAY_SECONDS)
+    return True
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -152,8 +171,16 @@ def main(argv: list[str] | None = None) -> int:
             status, _ = rest.api("DELETE", path, token, missing_ok=True)
             gone = ""
             if status == 404:
-                status, _ = rest.api("GET", path, token, missing_ok=True)
-                if status != 404:
+                try:
+                    readable = still_readable(path, token)
+                except ApiError as error:
+                    raise ApiError(
+                        error.status,
+                        f"the delete of {described} answered 404, so it is probably gone, "
+                        f"but the read to confirm that failed: {error.message}",
+                        error.payload,
+                    ) from error
+                if readable:
                     raise ApiError(
                         404,
                         f"HTTP 404: the delete of {described} answered 404, but the comment "

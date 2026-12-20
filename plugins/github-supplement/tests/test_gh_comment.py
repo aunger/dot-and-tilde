@@ -137,10 +137,51 @@ class TestDelete(unittest.TestCase):
     def test_a_404_on_the_delete_of_a_comment_still_there_is_a_failure(self):
         """GitHub can answer 404 for a write it refuses; the comment then remains."""
         fake = FakeApi(answers={("DELETE", PATH): (404, {"message": "Not Found"})})
-        code, out, err = run([URL, "--delete"], fake)
+        with patch("time.sleep") as slept:
+            code, out, err = run([URL, "--delete"], fake)
         self.assertEqual(code, 1)
         self.assertNotIn("Deleted", out)
         self.assertIn("not deleted", err)
+        # Read once more after a pause before calling the delete refused.
+        self.assertEqual(
+            fake.calls, [("GET", PATH), ("DELETE", PATH), ("GET", PATH), ("GET", PATH)]
+        )
+        slept.assert_called_once_with(rest.RETRY_DELAY_SECONDS)
+
+    def test_a_stale_read_after_the_delete_does_not_fail_a_delete_that_worked(self):
+        """A read served just after the delete can still find the comment."""
+
+        class StaleOnce(FakeApi):
+            """The first read after the delete still finds the comment; the next does not."""
+
+            def __call__(self, method, path, token, body=None, **options):
+                if method == "GET" and self.calls.count(("GET", PATH)) >= 2:
+                    self.calls.append((method, path))
+                    return settle((404, {"message": "Not Found"}), **options)
+                return super().__call__(method, path, token, body, **options)
+
+        fake = StaleOnce(answers={("DELETE", PATH): (404, {"message": "Not Found"})})
+        with patch("time.sleep"):
+            code, out, err = run([URL, "--delete"], fake)
+        self.assertEqual(code, 0, err)
+        self.assertIn("already gone", out)
+
+    def test_a_failed_check_after_a_delete_404_says_the_delete_answered_404(self):
+        """The reader must learn the comment is probably gone, not only that a read failed."""
+
+        class CheckFails(FakeApi):
+            def __call__(self, method, path, token, body=None, **options):
+                if method == "GET" and ("DELETE", PATH) in self.calls:
+                    self.calls.append((method, path))
+                    raise rest.ApiError(502, "HTTP 502: Server Error")
+                return super().__call__(method, path, token, body, **options)
+
+        fake = CheckFails(answers={("DELETE", PATH): (404, {"message": "Not Found"})})
+        code, out, err = run([URL, "--delete"], fake)
+        self.assertEqual(code, 1)
+        self.assertNotIn("Deleted", out)
+        self.assertIn("answered 404, so it is probably gone", err)
+        self.assertIn("HTTP 502: Server Error", err)
 
     def test_a_retried_delete_whose_first_response_was_lost_is_success(self):
         """`api` retries a DELETE once after a 502; the comment the first
