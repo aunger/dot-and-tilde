@@ -33,7 +33,8 @@ flag is accepted. Every removal runs first, one DELETE per label, then every
 addition in a single POST. A call that adds or removes may not also read: a
 `--labels` with no values there is refused as a command-line error, since its
 labels may have been lost to the shell. A label may not be both added and
-removed in one call. A label starting with `-` is given as
+removed in one call, and may not be empty, blank, `.` or `..`, any of which
+would address the labels collection itself. A label starting with `-` is given as
 `--labels=-foo`, and a label with spaces is quoted as usual.
 
 Example, the Orchestrator's "Remove: orchestrate / Add: orchestrating"
@@ -260,6 +261,20 @@ def main(argv: list[str] | None = None) -> int:
     # `gh_label.py o/r#7 --no-labels orchestrate --labels`, whose label was
     # lost, would otherwise remove `orchestrate`, read, and exit 0.
     rest.refuse_a_read_in_a_write(parser, ops)
+
+    # A label goes into the REST path as one segment, and `quote` leaves `.`
+    # as it is, so an empty, `.` or `..` label addresses the labels collection
+    # itself: `DELETE .../issues/7/labels/.` collapses to "remove all labels",
+    # and `GET /repos/o/r/labels/.` answers the repository's label list,
+    # passing the check that a label to add is defined.
+    unaddressable = [label for label in adds + removes if label.strip() in ("", ".", "..")]
+    if unaddressable:
+        print(
+            f"Error: label {quoted(unaddressable)} cannot be added or removed: a label may not "
+            "be empty, blank, '.' or '..'. Nothing was written.",
+            file=sys.stderr,
+        )
+        return EXIT_FAILED
 
     both = [label for label in adds if label in removes]
     if both:

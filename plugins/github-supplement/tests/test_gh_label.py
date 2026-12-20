@@ -192,6 +192,18 @@ class TestAdd(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertIn(("GET", f"/repos/{OWNER}/{REPO}/labels/changes%20done", None), fake.calls)
 
+    def test_an_empty_blank_or_dot_label_is_refused_before_any_call(self):
+        """Each would address the labels collection: a removal of `.` collapses to
+        GitHub's "remove all labels", and its lookup to the repository's list."""
+        for label in ("", " ", ".", ".."):
+            for flag in ("--labels", "--no-labels"):
+                with self.subTest(flag=flag, label=label):
+                    fake = FakeApi(labels=["bug"])
+                    code, _, err = run([ISSUE, f"{flag}={label}"], fake)
+                    self.assertEqual(code, 1)
+                    self.assertEqual(fake.calls, [])
+                    self.assertIn("may not be empty, blank, '.' or '..'", err)
+
     def test_a_label_both_added_and_removed_is_refused_before_any_call(self):
         fake = FakeApi()
         code, _, err = run([ISSUE, "--labels", "a", "b", "--no-labels", "b"], fake)
