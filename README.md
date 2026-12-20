@@ -48,6 +48,7 @@ Run `.claude/install-plugins.sh .` from the root of a local checkout to do the s
 
 The same hook command then runs the script on `.claude/ersatz`, a marketplace that pins the `ersatz` plugin to one commit of [aunger/ersatz](https://github.com/aunger/ersatz), so cloud sessions here keep it after its move.
 The two runs are in one command because Claude Code runs the hooks for an event in parallel, and both runs rewrite the same plugin settings.
+The command reports a run that fails with a warning line on stdout, which the session sees, and goes on to the next.
 On a computer, run `.claude/install-plugins.sh .claude/ersatz` to do the same.
 `.claude/settings.json` does not declare aunger/ersatz itself: a marketplace has one source per name for the whole user, so a declaration there would keep re-pointing `ersatz` away from the pin.
 Nothing bumps that pin: to move it, set the entry's `sha` to a newer full commit of aunger/ersatz.

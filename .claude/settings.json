@@ -15,7 +15,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "if [ \"${CLAUDE_CODE_REMOTE:-}\" = true ]; then \"$CLAUDE_PROJECT_DIR/.claude/install-plugins.sh\" \"$CLAUDE_PROJECT_DIR\"; \"$CLAUDE_PROJECT_DIR/.claude/install-plugins.sh\" \"$CLAUDE_PROJECT_DIR/.claude/ersatz\"; fi"
+            "command": "if [ \"${CLAUDE_CODE_REMOTE:-}\" = true ]; then for dir in \"$CLAUDE_PROJECT_DIR\" \"$CLAUDE_PROJECT_DIR/.claude/ersatz\"; do \"$CLAUDE_PROJECT_DIR/.claude/install-plugins.sh\" \"$dir\" || echo \"[session-start] warning: installing the plugins of $dir failed (exit $?); any it installed load after /reload-skills, any it moved after a restart. To retry, run .claude/install-plugins.sh $dir from the Bash tool.\"; done; fi"
           }
         ]
       }
