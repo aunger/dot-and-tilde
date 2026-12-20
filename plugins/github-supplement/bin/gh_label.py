@@ -51,7 +51,9 @@ for `owner/repo#N`. In a shell `#123` starts a comment unless quoted, so write
 `123` or `'#123'`.
 
 A call that adds or removes reads the issue's labels first, so an issue or
-repository that does not exist fails before anything is written. Removing a
+repository that does not exist fails before anything is written. A label to
+add must already be defined in the repository: GitHub would create any other,
+so a misspelled or split label is refused, with nothing written. Removing a
 label that is not on the issue is then reported and treated as success: the
 goal state, the label being absent, is already met. `--dry-run` previews each
 change against the labels it read, writing nothing. A read says on stderr
@@ -164,6 +166,28 @@ def fetch_labels(base: str, slug: str, token: str) -> list | None:
         return None
 
 
+def undefined_labels(owner: str, repo: str, labels: list[str], token: str) -> list[str] | None:
+    """The labels the repository does not define, or None after reporting a failed read.
+
+    GitHub creates a label its POST names but the repository lacks, so a
+    misspelled label, or an unquoted two-word one split in two, would be
+    created and applied in place of the one meant. Each name is looked up as
+    GitHub matches it, without regard to case.
+    """
+    missing = []
+    for label in labels:
+        path = f"/repos/{owner}/{repo}/labels/{urllib.parse.quote(label, safe='')}"
+        try:
+            status, _ = rest.api("GET", path, token, missing_ok=True)
+        except ApiError as error:
+            print(f"Error: looking up label '{label}' in {owner}/{repo}: {error.message}",
+                  file=sys.stderr)
+            return None
+        if status == 404:
+            missing.append(label)
+    return missing
+
+
 def label_names(labels: list) -> list[str]:
     return [str(label.get("name")) for label in labels if isinstance(label, dict)]
 
@@ -264,6 +288,18 @@ def main(argv: list[str] | None = None) -> int:
             return EXIT_FAILED
         if args.dry_run:
             current = {name.casefold() for name in label_names(labels)}
+    if adds:
+        missing = undefined_labels(owner, repo, adds, token)
+        if missing is None:
+            return EXIT_FAILED
+        if missing:
+            print(
+                f"Error: label {quoted(missing)} is not defined in {owner}/{repo}, and adding "
+                "it would create it. Create it there first, or check the name: an unquoted "
+                "two-word label is two labels. Nothing was written.",
+                file=sys.stderr,
+            )
+            return EXIT_FAILED
 
     ok = True
     for label in removes:

@@ -133,7 +133,7 @@ If the ID is no longer available or resumption fails, spawn a replacement with t
 ## Labels
 
 Apply every transition table in this document with the label script, one call per row, every "Remove" entry as a value of `--no-labels` and every "Add" entry as a value of `--labels`.
-Single-quote every label, as below: several are two words (`changes requested`, `changes done`, `verification needed`), and each flag takes any number of labels, so an unquoted `changes done` is two labels, `changes` and `done`, and the call still exits 0.
+Single-quote every label, as below: several are two words (`changes requested`, `changes done`, `verification needed`), and each flag takes any number of labels, so an unquoted `changes done` is two labels, `changes` and `done`. The script refuses to add a label the repository does not define, but a removal of the two words reports both absent and exits 0, leaving `changes done` in place.
 The script comes from the github-supplement plugin, which this plugin depends on; Claude Code puts that plugin's `bin/` on the Bash tool's `PATH`, so it runs by bare name:
 
 ```text

@@ -171,6 +171,27 @@ class TestAdd(unittest.TestCase):
         self.assertNotIn("Added", out)
         self.assertIn("not found", err)
 
+    def test_a_label_the_repository_does_not_define_is_refused_before_any_write(self):
+        """GitHub would create it, so `--labels changes requested` unquoted, split in
+        two, would apply 'changes' and 'requested' in place of the label meant."""
+        undefined = (404, {"message": "Not Found"})
+        fake = FakeApi(
+            answers={
+                ("GET", f"/repos/{OWNER}/{REPO}/labels/changes"): undefined,
+                ("GET", f"/repos/{OWNER}/{REPO}/labels/requested"): undefined,
+            }
+        )
+        code, _, err = run([ISSUE, "--no-labels", "x", "--labels", "changes", "requested"], fake)
+        self.assertEqual(code, 1)
+        self.assertEqual(fake.writes(), [])
+        self.assertIn("label 'changes', 'requested' is not defined", err)
+
+    def test_a_defined_label_is_looked_up_by_its_encoded_name(self):
+        fake = FakeApi()
+        code, _, err = run([ISSUE, "--labels", "changes done"], fake)
+        self.assertEqual(code, 0, err)
+        self.assertIn(("GET", f"/repos/{OWNER}/{REPO}/labels/changes%20done", None), fake.calls)
+
     def test_a_label_both_added_and_removed_is_refused_before_any_call(self):
         fake = FakeApi()
         code, _, err = run([ISSUE, "--labels", "a", "b", "--no-labels", "b"], fake)
