@@ -264,6 +264,10 @@ def repo_from_remote_url(url: str) -> tuple[str, str] | None:
     for pattern in _REMOTE_URLS:
         match = pattern.match(url.strip())
         if match:
+            # `_NAME`'s lookahead cannot see a dot segment that a `.git`
+            # suffix follows (`o/..git`), so the stripped names are checked.
+            if {match["owner"], match["repo"]} & {".", ".."}:
+                return None
             return match["owner"], match["repo"]
     return None
 
