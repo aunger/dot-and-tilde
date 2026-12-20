@@ -438,25 +438,72 @@ for args in "" "one two"; do
     fi
 done
 
-section "(e) this repository's SessionStart hook runs the script on its own marketplace"
-if python3 - "$SETTINGS" << 'PY'
+section "(e) this repository's SessionStart hook runs the script on its own marketplace, then on .claude/ersatz-pinned"
+# One command, so the two runs are in sequence: Claude Code runs the hooks
+# matching an event in parallel, and both runs rewrite the same plugin settings.
+HOOK_COMMAND=$(python3 - "$SETTINGS" << 'PY'
 import json
 import sys
 
 with open(sys.argv[1], encoding="utf-8") as handle:
     hooks = json.load(handle)["hooks"]["SessionStart"]
 commands = [hook["command"] for group in hooks for hook in group["hooks"]]
-expected = (
-    'if [ "${CLAUDE_CODE_REMOTE:-}" = true ]; then '
-    '"$CLAUDE_PROJECT_DIR/.claude/install-plugins.sh" "$CLAUDE_PROJECT_DIR"; fi'
-)
-sys.exit(0 if commands == [expected] else 1)
+if len(commands) == 1:
+    print(commands[0])
 PY
-then
-    pass "the hook runs .claude/install-plugins.sh \"\$CLAUDE_PROJECT_DIR\" in cloud sessions"
+)
+if [[ -n "$HOOK_COMMAND" ]]; then
+    pass ".claude/settings.json has one SessionStart command"
 else
-    fail "the SessionStart hook in .claude/settings.json should run .claude/install-plugins.sh \"\$CLAUDE_PROJECT_DIR\" under the CLAUDE_CODE_REMOTE guard"
+    fail ".claude/settings.json should have exactly one SessionStart command"
 fi
+# The command runs from a fixture project whose install-plugins.sh is a stand-in
+# that records each argument and exits with the code in the file the argument names.
+CASE_E="$TMP/e"
+mkdir -p "$CASE_E/.claude/ersatz-pinned"
+cat > "$CASE_E/.claude/install-plugins.sh" << EOF
+#!/usr/bin/env bash
+echo "\$1" >> "$CASE_E/runs"
+echo "[install-plugins] stand-in for \$1"
+exit "\$(cat "\$1/exit-code")"
+EOF
+chmod +x "$CASE_E/.claude/install-plugins.sh"
+# Runs the hook command with the stand-in exiting $1 for the project and $2 for
+# .claude/ersatz-pinned; the rest of the arguments are variables to set.
+run_hook_command() {
+    : > "$CASE_E/runs"
+    printf '%s\n' "$1" > "$CASE_E/exit-code"
+    printf '%s\n' "$2" > "$CASE_E/.claude/ersatz-pinned/exit-code"
+    shift 2
+    (cd / && env -u CLAUDE_CODE_REMOTE CLAUDE_PROJECT_DIR="$CASE_E" "$@" sh -c "$HOOK_COMMAND" \
+        > "$CASE_E/stdout" 2> "$CASE_E/stderr")
+}
+if run_hook_command 0 0 && [[ ! -s "$CASE_E/runs" && ! -s "$CASE_E/stdout" ]]; then
+    pass "outside a cloud session, the hook command runs nothing"
+else
+    fail "outside a cloud session, the hook command should run nothing; stdout: $(cat "$CASE_E/stdout")"
+fi
+if run_hook_command 0 0 CLAUDE_CODE_REMOTE=true \
+        && [[ "$(cat "$CASE_E/runs")" == "$(printf '%s\n%s' "$CASE_E" "$CASE_E/.claude/ersatz-pinned")" ]] \
+        && [[ "$(cat "$CASE_E/stdout")" == "$(printf '%s\n%s' "[install-plugins] stand-in for $CASE_E" "[install-plugins] stand-in for $CASE_E/.claude/ersatz-pinned")" ]]; then
+    pass "in a cloud session, it runs the script on the project, then on .claude/ersatz-pinned, and passes on both lines"
+else
+    fail "in a cloud session, it should run the script on the project, then on .claude/ersatz-pinned; runs: $(cat "$CASE_E/runs"); stdout: $(cat "$CASE_E/stdout")"
+fi
+for failing in first second; do
+    if [[ "$failing" == first ]]; then
+        codes=(3 0) dir="$CASE_E"
+    else
+        codes=(0 3) dir="$CASE_E/.claude/ersatz-pinned"
+    fi
+    if run_hook_command "${codes[@]}" CLAUDE_CODE_REMOTE=true \
+            && [[ "$(wc -l < "$CASE_E/runs")" -eq 2 ]] \
+            && grep -Fq "[session-start] warning: installing the plugins of $dir failed (exit 3)" "$CASE_E/stdout"; then
+        pass "when the $failing run fails, both still run, its failure is reported on stdout, and the command exits 0"
+    else
+        fail "when the $failing run fails, both should run and its failure be reported on stdout; runs: $(cat "$CASE_E/runs"); stdout: $(cat "$CASE_E/stdout")"
+    fi
+done
 
 section "(f) outside Claude Code, the line gives no advice for a running session"
 CASE_F="$TMP/f"

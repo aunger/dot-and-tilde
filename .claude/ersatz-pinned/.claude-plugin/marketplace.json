@@ -1,0 +1,17 @@
+{
+  "name": "ersatz-pinned",
+  "description": "The ersatz plugin, pinned to one commit of aunger/ersatz, for this repository's SessionStart hook. Named apart from aunger/ersatz's own marketplace, ersatz, so installing it leaves that one alone.",
+  "owner": { "name": "aunger" },
+  "plugins": [
+    {
+      "name": "ersatz",
+      "source": {
+        "source": "git-subdir",
+        "url": "aunger/ersatz",
+        "path": "plugins/ersatz",
+        "sha": "af40c02981fe70c5f2cd259a607d043cf8f4074f"
+      },
+      "description": "Lightly modified versions of tools built into the Claude Code harness."
+    }
+  ]
+}
