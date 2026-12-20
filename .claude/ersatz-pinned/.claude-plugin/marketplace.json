@@ -1,6 +1,6 @@
 {
-  "name": "ersatz",
-  "description": "The ersatz plugin, pinned to one commit of aunger/ersatz, for this repository's SessionStart hook.",
+  "name": "ersatz-pinned",
+  "description": "The ersatz plugin, pinned to one commit of aunger/ersatz, for this repository's SessionStart hook. Named apart from aunger/ersatz's own marketplace, ersatz, so installing it leaves that one alone.",
   "owner": { "name": "aunger" },
   "plugins": [
     {

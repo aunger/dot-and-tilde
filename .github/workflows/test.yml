@@ -1,10 +1,10 @@
 name: Test
 
-# Validates the marketplace, the pinned one in .claude/ersatz and every plugin
-# manifest, runs each plugin's tests and the repository's own, and checks the
-# workflows' checkouts. The README's Testing section runs the validations and
-# the tests locally, with vcs-automation's run_tests.sh at the commit the uses:
-# lines below pin.
+# Validates the marketplace, the pinned one in .claude/ersatz-pinned and every
+# plugin manifest, runs each plugin's tests and the repository's own, and checks
+# the workflows' checkouts. The README's Testing section runs the validations
+# and the tests locally, with vcs-automation's run_tests.sh at the commit the
+# uses: lines below pin.
 
 on:
   push:
@@ -32,7 +32,7 @@ jobs:
           set -e
           claude plugin validate .
           for p in plugins/*/; do claude plugin validate "$p"; done
-          claude plugin validate .claude/ersatz
+          claude plugin validate .claude/ersatz-pinned
 
   tests:
     runs-on: ubuntu-latest
