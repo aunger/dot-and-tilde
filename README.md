@@ -55,6 +55,9 @@ Nothing bumps that pin: to move it, set the entry's `sha` to a newer full commit
 That marketplace is named `ersatz-pinned`, apart from aunger/ersatz's own `ersatz`: Claude Code keeps one source per marketplace name for the whole user, so sharing the name would point a user's own install of ersatz at this pin.
 If you have also installed `ersatz@ersatz`, both copies load in this checkout; turn one off here, such as with `claude plugin disable ersatz@ersatz --scope local`.
 
+A checkout that installed ersatz from this repository's own marketplace, before the plugin moved, keeps a record of `ersatz@dot-and-tilde`, which no longer loads.
+Remove it with `claude plugin uninstall ersatz@dot-and-tilde --scope local`.
+
 ## Testing
 
 From the repository root, as CI does.
