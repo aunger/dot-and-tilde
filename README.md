@@ -75,8 +75,3 @@ Several of the label actions read the same table, and each workflow passes its o
 `tests/test_workflow_tables.py` fails when two copies differ, and when `.claude/orchestrate.json` stops matching the merge gate and `test.yml`.
 
 `dependency-audit` and `install-pinned-requirements` are not used: the plugins' scripts and tests import only the standard library, so there is no Python lock to audit or install.
-
-## Contributing
-
-Commits, pull requests and comments here carry no attribution, trailer or session link for an AI tool.
-For contributors who use Claude Code, `.claude/settings.json` turns all of Claude Code's own attribution off.
