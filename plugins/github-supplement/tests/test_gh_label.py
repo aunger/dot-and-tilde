@@ -257,13 +257,16 @@ class TestRead(unittest.TestCase):
         self.assertNotIn("none", out)
         self.assertIn("labels are unknown", err)
 
-    def test_a_read_after_a_write_runs_last_and_does_not_say_nothing_was_written(self):
-        fake = FakeApi(labels=["a"])
-        code, out, err = run([ISSUE, "--labels", "--labels", "a"], fake)
-        self.assertEqual(code, 0, err)
-        self.assertEqual([call[0] for call in fake.calls], ["POST", "GET"])
-        self.assertLess(out.index("Added"), out.index("labels (1):"))
-        self.assertNotIn("Nothing was written", err)
+    def test_a_flag_with_no_values_in_a_call_that_writes_is_refused(self):
+        """`--no-labels orchestrate --labels` with its label lost must not remove
+        `orchestrate`, read, and exit 0."""
+        for argv in (
+            [ISSUE, "--no-labels", "orchestrate", "--labels"],
+            [ISSUE, "--labels", "--labels", "a"],
+        ):
+            with self.subTest(argv=argv):
+                err = refused(self, argv)
+                self.assertIn("--labels was given no values in a call that writes", err)
 
     def test_json_prints_the_labels_as_github_returned_them(self):
         code, out, err = run([ISSUE, "--json"], FakeApi(labels=["bug"]))

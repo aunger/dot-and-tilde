@@ -1333,18 +1333,25 @@ class TestCommandLine(unittest.TestCase):
 
     def test_mixed_flags_run_in_the_order_typed(self):
         fake = FakeApi(three_issues(), links={("dependency", OWNER, REPO, 42): {1700}})
-        code, out, err = run(
-            [slug(42), "--no-bby", "17", "--rel", "19", "--bby", "--sub", "19"], fake
-        )
+        code, out, err = run([slug(42), "--no-bby", "17", "--rel", "19", "--sub", "19"], fake)
         self.assertEqual(code, 0, err)
         unlinked = out.index(f"Unlinked: {slug(42)} is blocked by {slug(17)}")
         linked = out.index(f"Linked: {slug(42)} is related to {slug(19)}")
-        read = out.index("blocked_by: none")
         parent_of = out.index(f"Linked: {slug(42)} is the parent of {slug(19)}")
         self.assertLess(unlinked, linked)
-        self.assertLess(linked, read)
-        self.assertLess(read, parent_of)
+        self.assertLess(linked, parent_of)
         self.assertNotIn("Nothing was written", err)
+
+    def test_a_flag_with_no_values_in_a_call_that_writes_is_refused(self):
+        """`--sub_issues 2 --blocked_by #3`, the `#3` lost to the shell, must not
+        link #2, read blocked_by and exit 0 with the blocker never written."""
+        for argv in (
+            [slug(42), "--sub_issues", "19", "--blocked_by"],
+            [slug(42), "--bby", "--no-rel", "17"],
+        ):
+            with self.subTest(argv=argv):
+                err = refused_by(self, gil.main, FakeApi(two_issues()), argv)
+                self.assertIn("given no values in a call that writes", err)
 
     def test_each_relation_reads_only_its_own_endpoint(self):
         for relation in gil.RELATIONS:

@@ -30,8 +30,10 @@ With no flags it reads ISSUE's labels, and so does `--labels` with no values.
 `--labels` followed by labels adds them; `--no-labels` followed by labels
 removes them. `--label` and `--no-label` are aliases, and no other prefix of a
 flag is accepted. Every removal runs first, one DELETE per label, then every
-addition in a single POST, then a read if one was asked for. A label may not be
-both added and removed in one call. A label starting with `-` is given as
+addition in a single POST. A call that adds or removes may not also read: a
+`--labels` with no values there is refused as a command-line error, since its
+labels may have been lost to the shell. A label may not be both added and
+removed in one call. A label starting with `-` is given as
 `--labels=-foo`, and a label with spaces is quoted as usual.
 
 Example, the Orchestrator's "Remove: orchestrate / Add: orchestrating"
@@ -229,6 +231,9 @@ def main(argv: list[str] | None = None) -> int:
     reads = not ops or any(op.reads for op in ops)
     if args.json and (adds or removes):
         parser.error("--json applies only to a call that writes nothing")
+    # `gh_label.py o/r#7 --no-labels orchestrate --labels`, whose label was
+    # lost, would otherwise remove `orchestrate`, read, and exit 0.
+    rest.refuse_a_read_in_a_write(parser, ops)
 
     both = [label for label in adds if label in removes]
     if both:

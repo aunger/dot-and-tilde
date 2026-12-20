@@ -21,7 +21,10 @@ Usage
 With no flags it reads every relation of ISSUE. A relation flag followed by
 values adds each one; the same flag with `--no-` in front removes each one; a
 relation flag with no values reads that relation. Flags may be repeated and
-mixed, and the operations run and are reported in the order typed.
+mixed, and the operations run and are reported in the order typed. A call
+that adds or removes may not also read: a relation flag with no values there
+is refused as a command-line error, since its values may have been lost to
+the shell (an unquoted `#3` is a comment).
 
 For example, making #2 and #3 sub-issues of #1 and removing their related links
 to #1:
@@ -692,6 +695,9 @@ def main(argv: list[str] | None = None) -> int:
     writes = any(not op.reads for op in args.ops or [])
     if args.json and writes:
         parser.error("--json applies only to a call that writes nothing")
+    # `--sub_issues 2 --blocked_by #3` with `#3` unquoted would otherwise link
+    # #2, read blocked_by, and exit 0; see `refuse_a_read_in_a_write`.
+    rest.refuse_a_read_in_a_write(parser, args.ops or [])
 
     started = rest.token_and_ref(args.issue, parse_ref)
     if started is None:

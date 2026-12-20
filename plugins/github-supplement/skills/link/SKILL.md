@@ -26,6 +26,7 @@ Then report what the script printed, and its exit code when that is not 0.
 | `/link 7 --bkg --json` | `gh_issue_link.py '7' '--bkg' '--json'` | Prints what #7 blocks, as GitHub returned it. |
 
 A relation flag with values adds them, the same flag with `--no-` in front removes them, and the flag with no values reads that relation; the operations run in the order typed.
+A call that adds or removes may not also read: there, a flag with no values is refused, since its values may have been lost.
 A bare `X` is an issue in `ISSUE`'s repository, and a bare `ISSUE` one in the `origin` remote's; elsewhere, name it in full as `owner/repo#N`.
 `gh_issue_link.py --help` lists every flag, and the script's header documents the rest.
 An agent that can run Bash can call `gh_issue_link.py` directly, which saves loading this skill.

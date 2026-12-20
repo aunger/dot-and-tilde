@@ -698,6 +698,32 @@ class FlagOp:
         return not self.remove and not self.values
 
 
+def refuse_a_read_in_a_write(parser: argparse.ArgumentParser, ops: list[FlagOp]) -> None:
+    """Refuse, as a command-line error, a flag with no values in a call that writes.
+
+    A flag with no values reads, and a read says on stderr that nothing was
+    written, so a value the shell dropped does not pass for a write. But
+    that note is only true of a call that writes nothing. In a call that also
+    writes, an emptied flag would read silently and exit 0:
+
+        gh_issue_link.py o/r#1 --sub_issues 2 --blocked_by #3
+
+    reaches the script as `o/r#1 --sub_issues 2 --blocked_by`, since an
+    unquoted `#3` starts a shell comment; it would link #2, print
+    `blocked_by: none`, and exit 0 with the blocked-by link never written.
+    So a call that writes may not also read: read in a call of its own.
+    """
+    if not any(not op.reads for op in ops):
+        return
+    empty = list(dict.fromkeys(f"--{op.key}" for op in ops if op.reads))
+    if empty:
+        parser.error(
+            f"{', '.join(empty)} was given no values in a call that writes; its values may "
+            "have been lost before reaching the script (an unquoted #N is a shell comment). "
+            "Quote them, or read in a separate call"
+        )
+
+
 class _FlagOpAction(argparse.Action):
     """Record a `FlagOp` in the order typed, across every flag sharing a dest.
 
