@@ -46,7 +46,8 @@ The first run in a session installs them after Claude Code has started, so the u
 If `.claude/settings.local.json` turns any of them off, the script changes nothing and prints the `claude plugin enable` command that turns it back on.
 Run `.claude/install-plugins.sh .` from the root of a local checkout to do the same there; the comment at its top describes the rest.
 
-The hook then runs the same script on `.claude/ersatz`, a marketplace that pins the `ersatz` plugin to one commit of [aunger/ersatz](https://github.com/aunger/ersatz), so cloud sessions here keep it after its move.
+The same hook command then runs the script on `.claude/ersatz`, a marketplace that pins the `ersatz` plugin to one commit of [aunger/ersatz](https://github.com/aunger/ersatz), so cloud sessions here keep it after its move.
+The two runs are in one command because Claude Code runs the hooks for an event in parallel, and both runs rewrite the same plugin settings.
 Nothing bumps that pin: to move it, set the entry's `sha` to a newer full commit of aunger/ersatz.
 
 ## Testing

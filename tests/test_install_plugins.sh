@@ -446,17 +446,19 @@ import sys
 with open(sys.argv[1], encoding="utf-8") as handle:
     hooks = json.load(handle)["hooks"]["SessionStart"]
 commands = [hook["command"] for group in hooks for hook in group["hooks"]]
-expected = [
+# One command, so the two runs are in sequence: Claude Code runs the hooks
+# matching an event in parallel, and both runs rewrite the same plugin settings.
+expected = (
     'if [ "${CLAUDE_CODE_REMOTE:-}" = true ]; then '
-    '"$CLAUDE_PROJECT_DIR/.claude/install-plugins.sh" "$CLAUDE_PROJECT_DIR' + suffix + '"; fi'
-    for suffix in ("", "/.claude/ersatz")
-]
-sys.exit(0 if commands == expected else 1)
+    '"$CLAUDE_PROJECT_DIR/.claude/install-plugins.sh" "$CLAUDE_PROJECT_DIR"; '
+    '"$CLAUDE_PROJECT_DIR/.claude/install-plugins.sh" "$CLAUDE_PROJECT_DIR/.claude/ersatz"; fi'
+)
+sys.exit(0 if commands == [expected] else 1)
 PY
 then
-    pass "the hook runs .claude/install-plugins.sh on \"\$CLAUDE_PROJECT_DIR\", then on its .claude/ersatz, in cloud sessions"
+    pass "one hook command runs .claude/install-plugins.sh on \"\$CLAUDE_PROJECT_DIR\", then on its .claude/ersatz, in cloud sessions"
 else
-    fail "the SessionStart hook in .claude/settings.json should run .claude/install-plugins.sh on \"\$CLAUDE_PROJECT_DIR\", then on \"\$CLAUDE_PROJECT_DIR/.claude/ersatz\", each under the CLAUDE_CODE_REMOTE guard"
+    fail "the SessionStart hook in .claude/settings.json should be one command that runs .claude/install-plugins.sh on \"\$CLAUDE_PROJECT_DIR\", then on \"\$CLAUDE_PROJECT_DIR/.claude/ersatz\", under the CLAUDE_CODE_REMOTE guard"
 fi
 
 section "(f) outside Claude Code, the line gives no advice for a running session"
