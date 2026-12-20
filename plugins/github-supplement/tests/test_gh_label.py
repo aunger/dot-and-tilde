@@ -307,6 +307,12 @@ class TestDryRun(unittest.TestCase):
         self.assertIn(f"Label 'x' already absent from {ISSUE}.", out)
         self.assertNotIn("Would remove", out)
 
+    def test_dry_run_matches_a_label_in_any_case_as_github_does(self):
+        fake = FakeApi(labels=["bug"])
+        code, out, err = run([ISSUE, "--no-labels", "Bug", "--dry-run"], fake)
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"Would remove label 'Bug' from {ISSUE}.", out)
+
     def test_dry_run_on_an_issue_that_cannot_be_read_fails_as_the_real_run_does(self):
         fake = FakeApi(answers={("GET", f"{BASE}/labels"): (404, {"message": "Not Found"})})
         code, out, err = run([ISSUE, "--no-labels", "x", "--labels", "y", "--dry-run"], fake)

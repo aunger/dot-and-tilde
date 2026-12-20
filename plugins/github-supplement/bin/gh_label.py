@@ -98,11 +98,12 @@ def remove_label(
 ) -> bool:
     """Remove one label. A 404 means it was already absent, which is the goal.
 
-    `current` is the issue's labels as a dry run read them, or None for a real
-    run.
+    `current` is the issue's label names, casefolded, as a dry run read them,
+    or None for a real run. GitHub matches a label name without regard to
+    case, so `DELETE .../labels/Bug` removes `bug`.
     """
     if current is not None:
-        if label in current:
+        if label.casefold() in current:
             print(f"Would remove label '{label}' from {slug}.")
         else:
             print(f"Label '{label}' already absent from {slug}.")
@@ -251,7 +252,7 @@ def main(argv: list[str] | None = None) -> int:
         labels = fetch_labels(base, slug, token)
         if labels is None:
             return EXIT_FAILED
-        current = set(label_names(labels))
+        current = {name.casefold() for name in label_names(labels)}
 
     ok = True
     for label in removes:
