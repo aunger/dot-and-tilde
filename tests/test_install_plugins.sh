@@ -438,7 +438,7 @@ for args in "" "one two"; do
     fi
 done
 
-section "(e) this repository's SessionStart hook runs the script on its own marketplace"
+section "(e) this repository's SessionStart hook runs the script on its own marketplace, then on .claude/ersatz"
 if python3 - "$SETTINGS" << 'PY'
 import json
 import sys
@@ -446,16 +446,17 @@ import sys
 with open(sys.argv[1], encoding="utf-8") as handle:
     hooks = json.load(handle)["hooks"]["SessionStart"]
 commands = [hook["command"] for group in hooks for hook in group["hooks"]]
-expected = (
+expected = [
     'if [ "${CLAUDE_CODE_REMOTE:-}" = true ]; then '
-    '"$CLAUDE_PROJECT_DIR/.claude/install-plugins.sh" "$CLAUDE_PROJECT_DIR"; fi'
-)
-sys.exit(0 if commands == [expected] else 1)
+    '"$CLAUDE_PROJECT_DIR/.claude/install-plugins.sh" "$CLAUDE_PROJECT_DIR' + suffix + '"; fi'
+    for suffix in ("", "/.claude/ersatz")
+]
+sys.exit(0 if commands == expected else 1)
 PY
 then
-    pass "the hook runs .claude/install-plugins.sh \"\$CLAUDE_PROJECT_DIR\" in cloud sessions"
+    pass "the hook runs .claude/install-plugins.sh on \"\$CLAUDE_PROJECT_DIR\", then on its .claude/ersatz, in cloud sessions"
 else
-    fail "the SessionStart hook in .claude/settings.json should run .claude/install-plugins.sh \"\$CLAUDE_PROJECT_DIR\" under the CLAUDE_CODE_REMOTE guard"
+    fail "the SessionStart hook in .claude/settings.json should run .claude/install-plugins.sh on \"\$CLAUDE_PROJECT_DIR\", then on \"\$CLAUDE_PROJECT_DIR/.claude/ersatz\", each under the CLAUDE_CODE_REMOTE guard"
 fi
 
 section "(f) outside Claude Code, the line gives no advice for a running session"

@@ -10,7 +10,7 @@ A Claude Code plugin marketplace of personal development tooling.
 | [`agent-citizenship`](plugins/agent-citizenship/README.md) | Skills for any project: `code-edit` for editing code, `pr-creation` for opening a pull request, `writing` for issue descriptions and comments. A project's `CLAUDE.md` or `AGENTS.md` names them and adds its own commands and files. |
 
 The `ersatz` plugin, lightly modified copies of tools built into Claude Code, moved to [aunger/ersatz](https://github.com/aunger/ersatz).
-This repository's `.claude/settings.json` declares that marketplace and enables the plugin for sessions on a computer. Cloud sessions don't install plugins declared there (see Installing).
+This repository's `.claude/settings.json` declares that marketplace and enables the plugin for sessions on a computer, and its `SessionStart` hook installs the plugin in cloud sessions from `.claude/ersatz` (see Installing).
 
 The plugins were written in [aunger/gallery-button-for-pixel-camera](https://github.com/aunger/gallery-button-for-pixel-camera) (GB4PC).
 A bare issue number such as `#748` in their code and comments is a GB4PC issue, not one of this repository's; Markdown that GitHub renders spells such references out in full, as `aunger/gallery-button-for-pixel-camera#748`.
@@ -46,15 +46,19 @@ The first run in a session installs them after Claude Code has started, so the u
 If `.claude/settings.local.json` turns any of them off, the script changes nothing and prints the `claude plugin enable` command that turns it back on.
 Run `.claude/install-plugins.sh .` from the root of a local checkout to do the same there; the comment at its top describes the rest.
 
+The hook then runs the same script on `.claude/ersatz`, a marketplace that pins the `ersatz` plugin to one commit of [aunger/ersatz](https://github.com/aunger/ersatz), so cloud sessions here keep it after its move.
+Nothing bumps that pin: to move it, set the entry's `sha` to a newer full commit of aunger/ersatz.
+
 ## Testing
 
 From the repository root, as CI does.
 CI runs the tests through the `run-python-tests` action of [aunger/vcs-automation](https://github.com/aunger/vcs-automation), at the commit `.github/workflows/test.yml` pins.
-The four commands after the two validations put a checkout of that repository beside this one at that commit, cloning it the first time, and run the tests through it, so discovery and skips match CI's.
+The four commands after the three validations put a checkout of that repository beside this one at that commit, cloning it the first time, and run the tests through it, so discovery and skips match CI's.
 
 ```bash
 for p in plugins/*/; do claude plugin validate "$p"; done
 claude plugin validate .
+claude plugin validate .claude/ersatz
 sha=$(grep -o 'run-python-tests@[0-9a-f]\{40\}' .github/workflows/test.yml | cut -d@ -f2)
 [ -d ../vcs-automation ] || git clone -q https://github.com/aunger/vcs-automation ../vcs-automation
 git -C ../vcs-automation fetch -q origin "$sha" && git -C ../vcs-automation checkout -q "$sha"
