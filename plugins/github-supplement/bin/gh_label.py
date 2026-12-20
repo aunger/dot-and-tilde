@@ -50,9 +50,11 @@ with no `origin`, or with `origin` on another host, the script refuses and asks
 for `owner/repo#N`. In a shell `#123` starts a comment unless quoted, so write
 `123` or `'#123'`.
 
-Removing a label that is not on the issue is reported and treated as success:
-the goal state, the label being absent, is already met. `--dry-run` reads the
-labels and previews each change against them, writing nothing. A read says on stderr
+A call that adds or removes reads the issue's labels first, so an issue or
+repository that does not exist fails before anything is written. Removing a
+label that is not on the issue is then reported and treated as success: the
+goal state, the label being absent, is already met. `--dry-run` previews each
+change against the labels it read, writing nothing. A read says on stderr
 that nothing was written, so labels the shell dropped do not pass for a write.
 `--json` prints the labels as GitHub returned them; it applies only to a call
 that writes nothing.
@@ -250,14 +252,18 @@ def main(argv: list[str] | None = None) -> int:
     slug = f"{owner}/{repo}#{number}"
     base = f"/repos/{owner}/{repo}/issues/{number}"
 
-    # A dry run reads the labels it previews against, so that its preview,
-    # and its exit code for an issue that cannot be read, match the real run.
+    # A call that writes reads the issue's labels first. A DELETE answers 404
+    # both for a label the issue lacks and for an issue or repository that
+    # does not exist; without the read, `gh_label.py o/typo#5 --no-labels x`
+    # reported 'already absent' and exited 0. A dry run previews against the
+    # labels read, so its preview and exit code match the real run's.
     current = None
-    if args.dry_run and (adds or removes):
+    if adds or removes:
         labels = fetch_labels(base, slug, token)
         if labels is None:
             return EXIT_FAILED
-        current = {name.casefold() for name in label_names(labels)}
+        if args.dry_run:
+            current = {name.casefold() for name in label_names(labels)}
 
     ok = True
     for label in removes:

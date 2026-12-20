@@ -21,6 +21,7 @@ from gh_rest_fakes import (  # noqa: F401 (setUpModule is found by unittest)
     BIN,
     IN_SESSION,
     FakeOpener,
+    FakeResponse,
     http_error,
     run_main,
     settle,
@@ -84,6 +85,15 @@ class TestRemove(unittest.TestCase):
         )
         self.assertIn(f"Removed label 'changes requested' from {ISSUE}.", out)
 
+    def test_a_removal_on_an_issue_that_does_not_exist_is_a_failure(self):
+        """A DELETE's 404 is also GitHub's answer for a missing issue or repository."""
+        fake = FakeApi(answers={("GET", f"{BASE}/labels"): (404, {"message": "Not Found"})})
+        code, out, err = run([ISSUE, "--no-labels", "blocked"], fake)
+        self.assertEqual(code, 1)
+        self.assertNotIn("already absent", out)
+        self.assertEqual(fake.writes(), [])
+        self.assertIn("labels are unknown", err)
+
     def test_a_404_on_removal_counts_as_already_absent(self):
         fake = FakeApi(answers={("DELETE", f"{BASE}/labels/gone"): (404, {"message": "x"})})
         code, out, err = run([ISSUE, "--no-labels", "gone"], fake)
@@ -102,7 +112,9 @@ class TestRemove(unittest.TestCase):
     def test_a_removal_that_keeps_failing_with_5xx_is_a_failure(self):
         """Through the real `api`: two 500s are an error, not a removed label."""
         body = '{"message": "Server Error"}'
-        opener = FakeOpener(http_error(500, body), http_error(500, body))
+        opener = FakeOpener(
+            FakeResponse(200, '[{"name": "x"}]'), http_error(500, body), http_error(500, body)
+        )
         out, err = io.StringIO(), io.StringIO()
         with patch.object(rest, "_OPENER", opener), patch("time.sleep"):
             with patch.dict(os.environ, {"GITHUB_TOKEN": "t"}):
@@ -119,7 +131,7 @@ class TestRemove(unittest.TestCase):
         unless the caller gives another likelier cause, and this one gives none.
         """
         body = json.dumps({"message": "Resource not accessible by integration"})
-        opener = FakeOpener(http_error(403, body))
+        opener = FakeOpener(FakeResponse(200, '[{"name": "x"}]'), http_error(403, body))
         err = io.StringIO()
         with patch.object(rest, "_OPENER", opener), patch.dict(os.environ, {"GITHUB_TOKEN": "t"}):
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
