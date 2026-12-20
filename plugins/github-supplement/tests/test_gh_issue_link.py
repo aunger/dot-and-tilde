@@ -1,52 +1,34 @@
 #!/usr/bin/env python3
-"""Unit tests for link_gh_issues.py.
+"""Unit tests for gh_issue_link.py.
 
-No test here touches the network: `api` is replaced by a fake that records each
-call and answers from an in-memory model of the three link families. Under test
-are reference parsing, id resolution, the inversion of `--blocks` and
-`--child-of` onto the other issue's endpoint, idempotence, the guards, and the
-reporting.
+No test here touches the network: `_gh_rest.api` is replaced by a fake that
+records each call and answers from an in-memory model of the three link
+families. Under test are the command line, id resolution, the inversion of
+`--blocking` and `--parent` onto the other issue's endpoint, idempotence, the
+guards, and the reporting. The REST plumbing and the reference parser the script shares with
+the other helpers are tested in test_gh_rest.py.
 
 GitHub serves no write for the `blocking` direction, so an inversion bug would
 record a dependency backwards: right in the report, wrong in the sidebar.
 """
 
-import ast
 import contextlib
 import io
 import json
 import os
 import stat
-import sys
-import time
 import unittest
-import urllib.error
-import urllib.request
 from unittest.mock import patch
 
-BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin")
-sys.path.insert(0, BIN)
-import link_gh_issues as lgi
+from gh_rest_fakes import BIN, IN_SESSION, refusal, run_main, settle, setUpModule  # noqa: F401
+from gh_rest_fakes import refused as refused_by
+
+import _gh_rest as rest
+import gh_issue_link as gil
 
 OWNER = "aunger"
 REPO = "gallery-button-for-pixel-camera"
-
-# The variables that mark a Claude Code session, whose proxy supplies the
-# credential. Every test runs outside a session unless it patches these in,
-# whatever session the tests themselves run in.
-SESSION_VARIABLES = ("CLAUDE_CODE_REMOTE", "HTTPS_PROXY", "https_proxy")
-IN_SESSION = {"CLAUDE_CODE_REMOTE": "true", "HTTPS_PROXY": "http://proxy.invalid:3128"}
-_outside_session = patch.dict(os.environ)
-
-
-def setUpModule():
-    _outside_session.start()
-    for name in SESSION_VARIABLES:
-        os.environ.pop(name, None)
-
-
-def tearDownModule():
-    _outside_session.stop()
+NOT_ACCESSIBLE = "Resource not accessible by integration"
 
 
 def issue_payload(number, id_=None, title=None, state="open", pull_request=False):
@@ -62,28 +44,36 @@ def issue_payload(number, id_=None, title=None, state="open", pull_request=False
 
 
 class FakeApi:
-    """A stand-in for `link_gh_issues.api` backed by an in-memory link model.
+    """A stand-in for `_gh_rest.api` backed by an in-memory link model.
 
     `links` is keyed by (family, owner, repo, number)--the holder of the
     link--and holds the set of linked issue ids, which is exactly the shape the
     real membership endpoints return.
+
+    `errors` maps (method, path) to an exception to raise, or to a (status,
+    payload) refusal, which is worded as `api` would word it for the options
+    the caller passed.
     """
 
     def __init__(self, issues=None, links=None, errors=None, not_found=()):
         self.issues = issues or {}
         self.links = links or {}
         self.errors = errors or {}
-        # (method, path) pairs the real API answers 404 for. `api` hands 404
-        # back to its caller rather than raising, so every caller has to decide
-        # what it means; these let the tests pin each of those decisions.
+        # (method, path) pairs the real API answers 404 for. `api` raises a
+        # 404 unless its caller allows one, so these pin which callers do.
         self.not_found = set(not_found)
         self.calls = []
 
-    def __call__(self, method, path, token, body=None):
+    def __call__(self, method, path, token, body=None, **options):
         self.calls.append((method, path, body))
+        return settle(self._answer(method, path, body, options), **options)
 
+    def _answer(self, method, path, body, options):
+        """The (status, payload) the real endpoint would answer."""
         for (err_method, err_path), error in self.errors.items():
             if err_method == method and err_path == path:
+                if isinstance(error, tuple):
+                    raise refusal(*error, **options)
                 raise error
 
         if (method, path.split("?")[0]) in self.not_found:
@@ -140,7 +130,7 @@ class FakeApi:
             if key[0] == "sub-issue" and key[1:] != holder and operand in ids
         ]
         if others and not body.get("replace_parent"):
-            raise lgi.ApiError(
+            raise rest.ApiError(
                 422,
                 "HTTP 422: An error occurred while adding the sub-issue to the parent issue. "
                 "Sub issue may only have one parent",
@@ -217,7 +207,7 @@ class FakeApi:
             return 200, [p for p in self.issues.values() if p["id"] in ids]
         if method == "POST":
             if body["issue_id"] in related_ids():
-                raise lgi.ApiError(
+                raise rest.ApiError(
                     422, "HTTP 422: Validation Failed (The relationship already exists.)"
                 )
             self.links.setdefault(("related",) + holder, set()).add(body["issue_id"])
@@ -253,13 +243,13 @@ class FakeApi:
         return None, None, None
 
 
+def slug(number):
+    """The full reference to an issue in the fixture repository."""
+    return f"{OWNER}/{REPO}#{number}"
+
+
 def run(argv, fake, token="t0ken"):
-    """Run main() against the fake, returning (exit code, stdout, stderr)."""
-    out, err = io.StringIO(), io.StringIO()
-    with patch.object(lgi, "api", fake), patch.dict(os.environ, {"GITHUB_TOKEN": token}):
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = lgi.main(argv)
-    return code, out.getvalue(), err.getvalue()
+    return run_main(gil.main, argv, fake, token)
 
 
 def two_issues():
@@ -276,107 +266,6 @@ def three_issues():
     return issues
 
 
-class FakeResponse:
-    """The context manager `_OPENER.open` returns, over a fixed body."""
-
-    def __init__(self, status, body=""):
-        self.status = status
-        self._body = body.encode()
-
-    def read(self):
-        return self._body
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
-
-class FakeOpener:
-    """A `_OPENER` stand-in that replays a script of answers and records the calls.
-
-    Patching this rather than `urllib.request.urlopen` is the point: a change
-    that went back to `urlopen` would follow the redirect these tests refuse.
-    """
-
-    def __init__(self, *answers):
-        self.answers = list(answers)
-        self.calls = []
-        self.requests = []
-
-    def open(self, request, timeout=None):
-        self.calls.append((request.get_method(), request.full_url))
-        self.requests.append(request)
-        answer = self.answers.pop(0)
-        if isinstance(answer, Exception):
-            raise answer
-        return answer
-
-
-def http_error(code, body="", headers=None):
-    """The HTTPError urllib raises for a non-2xx, built for the tests."""
-    return urllib.error.HTTPError(
-        f"{lgi.API_ROOT}/x",
-        code,
-        "",
-        headers if headers is not None else {},
-        io.BytesIO(body.encode()),
-    )
-
-
-# ---------------------------------------------------------------------------
-# Reference parsing
-# ---------------------------------------------------------------------------
-
-
-class TestParseRef(unittest.TestCase):
-    def test_bare_number_inherits_the_subject_repository(self):
-        self.assertEqual(lgi.parse_ref("123", OWNER, REPO), (OWNER, REPO, 123))
-
-    def test_hash_number_inherits_the_subject_repository(self):
-        self.assertEqual(lgi.parse_ref("#123", OWNER, REPO), (OWNER, REPO, 123))
-
-    def test_qualified_reference_overrides_the_repository(self):
-        self.assertEqual(lgi.parse_ref("octo/other#7", OWNER, REPO), ("octo", "other", 7))
-
-    def test_issue_url_is_accepted(self):
-        self.assertEqual(
-            lgi.parse_ref("https://github.com/octo/other/issues/7", OWNER, REPO),
-            ("octo", "other", 7),
-        )
-
-    def test_pull_request_url_is_accepted(self):
-        self.assertEqual(
-            lgi.parse_ref("https://github.com/octo/other/pull/9", OWNER, REPO),
-            ("octo", "other", 9),
-        )
-
-    def test_surrounding_whitespace_is_ignored(self):
-        self.assertEqual(lgi.parse_ref("  #8 ", OWNER, REPO), (OWNER, REPO, 8))
-
-    def test_unparseable_reference_is_rejected(self):
-        for ref in ("", "abc", "owner/repo", "#", "12a"):
-            with self.subTest(ref=ref):
-                with self.assertRaises(ValueError):
-                    lgi.parse_ref(ref, OWNER, REPO)
-
-    def test_a_repository_name_may_not_swallow_a_slash(self):
-        """`a/b/c#1` is not owner `a` and repo `b/c`; it addresses nothing."""
-        with self.assertRaises(ValueError):
-            lgi.parse_ref("a/b/c#1", OWNER, REPO)
-
-    def test_a_url_on_another_host_is_rejected(self):
-        """API_ROOT is github.com, so another host's #7 is a different issue."""
-        for ref in (
-            "https://gitlab.example.com/octo/other/issues/7",
-            "https://github.example.com/octo/other/issues/7",
-        ):
-            with self.subTest(ref=ref):
-                with self.assertRaises(ValueError):
-                    lgi.parse_ref(ref, OWNER, REPO)
-
-
 # ---------------------------------------------------------------------------
 # Adding links
 # ---------------------------------------------------------------------------
@@ -385,7 +274,7 @@ class TestParseRef(unittest.TestCase):
 class TestAdd(unittest.TestCase):
     def test_blocked_by_writes_to_the_subject_with_the_other_id(self):
         fake = FakeApi(two_issues())
-        code, out, err = run(["add", OWNER, REPO, "42", "--blocked-by", "17"], fake)
+        code, out, err = run([slug(42), "--blocked_by", "17"], fake)
         self.assertEqual(code, 0, err)
         self.assertIn(
             (
@@ -401,7 +290,7 @@ class TestAdd(unittest.TestCase):
     def test_blocks_is_inverted_onto_the_other_issue(self):
         """`A blocks B` has no endpoint of its own; it is `B blocked_by A`."""
         fake = FakeApi(two_issues())
-        code, out, err = run(["add", OWNER, REPO, "42", "--blocks", "17"], fake)
+        code, out, err = run([slug(42), "--blocking", "17"], fake)
         self.assertEqual(code, 0, err)
         self.assertIn(
             (
@@ -416,7 +305,7 @@ class TestAdd(unittest.TestCase):
 
     def test_parent_of_writes_the_child_id_to_the_subject(self):
         fake = FakeApi(two_issues())
-        code, _, err = run(["add", OWNER, REPO, "42", "--parent-of", "17"], fake)
+        code, _, err = run([slug(42), "--sub_issues", "17"], fake)
         self.assertEqual(code, 0, err)
         self.assertIn(
             ("POST", f"/repos/{OWNER}/{REPO}/issues/42/sub_issues", {"sub_issue_id": 1700}),
@@ -425,7 +314,7 @@ class TestAdd(unittest.TestCase):
 
     def test_child_of_is_inverted_onto_the_parent(self):
         fake = FakeApi(two_issues())
-        code, _, err = run(["add", OWNER, REPO, "42", "--child-of", "17"], fake)
+        code, _, err = run([slug(42), "--parent", "17"], fake)
         self.assertEqual(code, 0, err)
         self.assertIn(
             ("POST", f"/repos/{OWNER}/{REPO}/issues/17/sub_issues", {"sub_issue_id": 4200}),
@@ -436,9 +325,7 @@ class TestAdd(unittest.TestCase):
         issues = two_issues()
         issues[(OWNER, REPO, 19)] = issue_payload(19, id_=1900)
         fake = FakeApi(issues)
-        code, out, err = run(
-            ["add", OWNER, REPO, "42", "--blocked-by", "17", "--blocked-by", "19"], fake
-        )
+        code, out, err = run([slug(42), "--blocked_by", "17", "--blocked_by", "19"], fake)
         self.assertEqual(code, 0, err)
         self.assertEqual(out.count("Linked:"), 2)
 
@@ -446,7 +333,7 @@ class TestAdd(unittest.TestCase):
         issues = two_issues()
         issues[("octo", "other", 7)] = issue_payload(7, id_=700)
         fake = FakeApi(issues)
-        code, _, err = run(["add", OWNER, REPO, "42", "--blocked-by", "octo/other#7"], fake)
+        code, _, err = run([slug(42), "--blocked_by", "octo/other#7"], fake)
         self.assertEqual(code, 0, err)
         self.assertIn(
             ("POST", f"/repos/{OWNER}/{REPO}/issues/42/dependencies/blocked_by", {"issue_id": 700}),
@@ -455,14 +342,14 @@ class TestAdd(unittest.TestCase):
 
     def test_an_existing_link_is_reported_and_not_rewritten(self):
         fake = FakeApi(two_issues(), links={("dependency", OWNER, REPO, 42): {1700}})
-        code, out, err = run(["add", OWNER, REPO, "42", "--blocked-by", "17"], fake)
+        code, out, err = run([slug(42), "--blocked_by", "17"], fake)
         self.assertEqual(code, 0, err)
         self.assertIn("Already linked:", out)
         self.assertFalse([c for c in fake.calls if c[0] == "POST"])
 
     def test_a_reference_used_twice_is_resolved_once(self):
         fake = FakeApi(two_issues())
-        run(["add", OWNER, REPO, "42", "--blocked-by", "17", "--blocks", "17"], fake)
+        run([slug(42), "--blocked_by", "17", "--blocking", "17"], fake)
         lookups = [c for c in fake.calls if c == ("GET", f"/repos/{OWNER}/{REPO}/issues/17", None)]
         self.assertEqual(len(lookups), 1)
 
@@ -475,7 +362,7 @@ class TestAdd(unittest.TestCase):
 class TestRemove(unittest.TestCase):
     def test_dependency_removal_puts_the_id_in_the_path(self):
         fake = FakeApi(two_issues(), links={("dependency", OWNER, REPO, 42): {1700}})
-        code, out, err = run(["remove", OWNER, REPO, "42", "--blocked-by", "17"], fake)
+        code, out, err = run([slug(42), "--no-blocked_by", "17"], fake)
         self.assertEqual(code, 0, err)
         self.assertIn(
             ("DELETE", f"/repos/{OWNER}/{REPO}/issues/42/dependencies/blocked_by/1700", None),
@@ -486,7 +373,7 @@ class TestRemove(unittest.TestCase):
     def test_sub_issue_removal_puts_the_id_in_the_body(self):
         """The two families disagree here: path parameter vs request body."""
         fake = FakeApi(two_issues(), links={("sub-issue", OWNER, REPO, 42): {1700}})
-        code, _, err = run(["remove", OWNER, REPO, "42", "--parent-of", "17"], fake)
+        code, _, err = run([slug(42), "--no-sub_issues", "17"], fake)
         self.assertEqual(code, 0, err)
         self.assertIn(
             ("DELETE", f"/repos/{OWNER}/{REPO}/issues/42/sub_issue", {"sub_issue_id": 1700}),
@@ -495,14 +382,14 @@ class TestRemove(unittest.TestCase):
 
     def test_removing_an_absent_link_is_success(self):
         fake = FakeApi(two_issues())
-        code, out, err = run(["remove", OWNER, REPO, "42", "--blocked-by", "17"], fake)
+        code, out, err = run([slug(42), "--no-blocked_by", "17"], fake)
         self.assertEqual(code, 0, err)
         self.assertIn("Already unlinked:", out)
         self.assertFalse([c for c in fake.calls if c[0] == "DELETE"])
 
     def test_remove_is_inverted_for_blocks_just_as_add_is(self):
         fake = FakeApi(two_issues(), links={("dependency", OWNER, REPO, 17): {4200}})
-        code, _, err = run(["remove", OWNER, REPO, "42", "--blocks", "17"], fake)
+        code, _, err = run([slug(42), "--no-blocking", "17"], fake)
         self.assertEqual(code, 0, err)
         self.assertIn(
             ("DELETE", f"/repos/{OWNER}/{REPO}/issues/17/dependencies/blocked_by/4200", None),
@@ -511,8 +398,8 @@ class TestRemove(unittest.TestCase):
 
     def test_add_then_remove_returns_to_the_starting_state(self):
         fake = FakeApi(two_issues())
-        run(["add", OWNER, REPO, "42", "--blocked-by", "17"], fake)
-        run(["remove", OWNER, REPO, "42", "--blocked-by", "17"], fake)
+        run([slug(42), "--blocked_by", "17"], fake)
+        run([slug(42), "--no-blocked_by", "17"], fake)
         self.assertEqual(fake.links[("dependency", OWNER, REPO, 42)], set())
 
 
@@ -524,7 +411,7 @@ class TestRemove(unittest.TestCase):
 class TestGuards(unittest.TestCase):
     def test_linking_an_issue_to_itself_is_refused(self):
         fake = FakeApi(two_issues())
-        code, _, err = run(["add", OWNER, REPO, "42", "--blocked-by", "42"], fake)
+        code, _, err = run([slug(42), "--blocked_by", "42"], fake)
         self.assertEqual(code, 1)
         self.assertIn("itself", err)
         self.assertFalse([c for c in fake.calls if c[0] == "POST"])
@@ -535,18 +422,18 @@ class TestGuards(unittest.TestCase):
         Every position answers 422, so the guard cannot be per-family.
         """
         cases = [
-            ("--blocked-by", "17"),
-            ("--blocks", "17"),
-            ("--parent-of", "17"),
-            ("--child-of", "17"),
-            ("--related", "17"),
+            ("--blocked_by", "17"),
+            ("--blocking", "17"),
+            ("--sub_issues", "17"),
+            ("--parent", "17"),
+            ("--relates_to", "17"),
         ]
         for flag, ref in cases:
             with self.subTest(flag=flag):
                 issues = two_issues()
                 issues[(OWNER, REPO, 17)] = issue_payload(17, id_=1700, pull_request=True)
                 fake = FakeApi(issues)
-                code, _, err = run(["add", OWNER, REPO, "42", flag, ref], fake)
+                code, _, err = run([slug(42), flag, ref], fake)
                 self.assertEqual(code, 1)
                 self.assertIn("pull request", err)
                 self.assertFalse([c for c in fake.calls if c[0] == "POST"])
@@ -556,7 +443,7 @@ class TestGuards(unittest.TestCase):
         issues = two_issues()
         issues[(OWNER, REPO, 42)] = issue_payload(42, id_=4200, pull_request=True)
         fake = FakeApi(issues)
-        code, _, err = run(["add", OWNER, REPO, "42", "--blocked-by", "17"], fake)
+        code, _, err = run([slug(42), "--blocked_by", "17"], fake)
         self.assertEqual(code, 1)
         self.assertIn("pull request", err)
         self.assertFalse([c for c in fake.calls if c[0] == "POST"])
@@ -566,20 +453,22 @@ class TestGuards(unittest.TestCase):
         so the error points there rather than only at `Fixes #N`."""
         issues = two_issues()
         issues[(OWNER, REPO, 17)] = issue_payload(17, id_=1700, pull_request=True)
-        code, _, err = run(["add", OWNER, REPO, "42", "--blocked-by", "17"], FakeApi(issues))
+        code, _, err = run([slug(42), "--blocked_by", "17"], FakeApi(issues))
         self.assertEqual(code, 1)
         self.assertIn("Link the issue the pull request resolves", err)
         self.assertIn("Fixes #N", err)
 
-    def test_no_relation_flag_is_an_error(self):
+    def test_no_flag_reads_every_relation_and_writes_nothing(self):
         fake = FakeApi(two_issues())
-        code, _, err = run(["add", OWNER, REPO, "42"], fake)
-        self.assertEqual(code, 1)
-        self.assertIn("--blocked-by", err)
+        code, out, err = run([slug(42)], fake)
+        self.assertEqual(code, 0, err)
+        for relation in gil.RELATIONS:
+            self.assertIn(f"  {relation.name}", out)
+        self.assertFalse([c for c in fake.calls if c[0] in ("POST", "DELETE")])
 
     def test_missing_token_is_reported_before_any_call(self):
         fake = FakeApi(two_issues())
-        code, _, err = run(["add", OWNER, REPO, "42", "--blocked-by", "17"], fake, token="")
+        code, _, err = run([slug(42), "--blocked_by", "17"], fake, token="")
         self.assertEqual(code, 1)
         self.assertIn("GITHUB_TOKEN", err)
         self.assertEqual(fake.calls, [])
@@ -588,14 +477,14 @@ class TestGuards(unittest.TestCase):
         """CLAUDE_CODE_REMOTE alone does not say a proxy carries the calls."""
         fake = FakeApi(two_issues())
         with patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "true"}):
-            code, _, err = run(["add", OWNER, REPO, "42", "--blocked-by", "17"], fake, token="")
+            code, _, err = run([slug(42), "--blocked_by", "17"], fake, token="")
         self.assertEqual(code, 1)
         self.assertIn("GITHUB_TOKEN", err)
         self.assertEqual(fake.calls, [])
 
     def test_an_unknown_issue_is_reported_and_fails(self):
         fake = FakeApi(two_issues())
-        code, _, err = run(["add", OWNER, REPO, "42", "--blocked-by", "999"], fake)
+        code, _, err = run([slug(42), "--blocked_by", "999"], fake)
         self.assertEqual(code, 1)
         self.assertIn("not found", err)
 
@@ -603,42 +492,78 @@ class TestGuards(unittest.TestCase):
         issues = two_issues()
         issues[(OWNER, REPO, 19)] = issue_payload(19, id_=1900)
         fake = FakeApi(issues)
-        code, out, err = run(
-            ["add", OWNER, REPO, "42", "--blocked-by", "nonsense", "--blocked-by", "19"], fake
-        )
+        code, out, err = run([slug(42), "--blocked_by", "nonsense", "--blocked_by", "19"], fake)
         self.assertEqual(code, 1)
         self.assertIn("cannot parse", err)
         self.assertIn("Linked:", out)
 
     def test_dry_run_writes_nothing_but_reports_the_change(self):
         fake = FakeApi(two_issues())
-        code, out, err = run(["add", OWNER, REPO, "42", "--blocked-by", "17", "--dry-run"], fake)
+        code, out, err = run([slug(42), "--blocked_by", "17", "--dry-run"], fake)
         self.assertEqual(code, 0, err)
         self.assertIn("Would link:", out)
         self.assertFalse([c for c in fake.calls if c[0] in ("POST", "DELETE")])
 
-    def test_a_403_leads_with_the_missing_link_not_the_token(self):
+    def test_a_403_on_a_delete_leads_with_the_missing_link_not_the_token(self):
         """GitHub answers 403 for a link that is not there, which reads as a
         permission problem and is not one. Getting this backwards sends the
         reader off to mint a token they already have, so the order is tested."""
+        for flag, path, links in (
+            (
+                "--no-blocked_by",
+                f"/repos/{OWNER}/{REPO}/issues/42/dependencies/blocked_by/1700",
+                {("dependency", OWNER, REPO, 42): {1700}},
+            ),
+            (
+                "--no-sub_issues",
+                f"/repos/{OWNER}/{REPO}/issues/42/sub_issue",
+                {("sub-issue", OWNER, REPO, 42): {1700}},
+            ),
+        ):
+            with self.subTest(flag=flag):
+                fake = FakeApi(
+                    two_issues(),
+                    links=links,
+                    errors={("DELETE", path): (403, {"message": NOT_ACCESSIBLE})},
+                )
+                code, _, err = run([slug(42), flag, "17"], fake)
+                self.assertEqual(code, 1)
+                self.assertIn("does not exist", err)
+                self.assertIn("403 (not 404)", err)
+                # The permission cause is still offered, but second.
+                self.assertIn("issues: write", err)
+                self.assertLess(err.index("does not exist"), err.index("issues: write"))
+
+    def test_a_403_on_an_add_or_a_read_is_not_called_a_missing_link(self):
+        """No POST or GET has been seen to answer this 403 for an absent operand,
+        and the script has just read both issues, so the permission is named."""
+        blocked_by = f"/repos/{OWNER}/{REPO}/issues/42/dependencies/blocked_by"
+        for argv, method in (
+            ([slug(42), "--blocked_by", "17"], "POST"),
+            ([slug(42), "--blocked_by"], "GET"),
+        ):
+            with self.subTest(method=method):
+                path = blocked_by if method == "POST" else f"{blocked_by}?per_page=100&page=1"
+                fake = FakeApi(
+                    two_issues(), errors={(method, path): (403, {"message": NOT_ACCESSIBLE})}
+                )
+                code, _, err = run(argv, fake)
+                self.assertEqual(code, 1)
+                self.assertNotIn("does not exist", err)
+                self.assertIn("lacks permission", err)
+
+    def test_a_403_on_removing_a_related_link_is_not_called_a_missing_link(self):
+        """That DELETE answers 200 for a link that is not there."""
+        relates_to = f"/repos/{OWNER}/{REPO}/issues/42/relates_to/1700"
         fake = FakeApi(
             two_issues(),
-            errors={
-                ("POST", f"/repos/{OWNER}/{REPO}/issues/42/dependencies/blocked_by"): lgi.ApiError(
-                    403,
-                    lgi._describe_failure(
-                        403, {"message": "Resource not accessible by integration"}, ""
-                    ),
-                )
-            },
+            links={("related", OWNER, REPO, 42): {1700}},
+            errors={("DELETE", relates_to): (403, {"message": NOT_ACCESSIBLE})},
         )
-        code, _, err = run(["add", OWNER, REPO, "42", "--blocked-by", "17"], fake)
+        code, _, err = run([slug(42), "--no-relates_to", "17"], fake)
         self.assertEqual(code, 1)
-        self.assertIn("does not exist", err)
-        self.assertIn("403 (not 404)", err)
-        # The permission cause is still offered, but second.
-        self.assertIn("issues: write", err)
-        self.assertLess(err.index("does not exist"), err.index("issues: write"))
+        self.assertNotIn("does not exist", err)
+        self.assertIn("lacks permission", err)
 
 
 # ---------------------------------------------------------------------------
@@ -647,112 +572,28 @@ class TestGuards(unittest.TestCase):
 
 
 class TestSessionProxy(unittest.TestCase):
-    def test_the_proxy_is_present_only_with_both_variables(self):
-        cases = [
-            ({"CLAUDE_CODE_REMOTE": "true", "HTTPS_PROXY": "http://p:1"}, True),
-            ({"CLAUDE_CODE_REMOTE": "true", "https_proxy": "http://p:1"}, True),
-            ({"CLAUDE_CODE_REMOTE": "true", "HTTPS_PROXY": ""}, False),
-            ({"CLAUDE_CODE_REMOTE": "true"}, False),
-            ({"CLAUDE_CODE_REMOTE": "1", "HTTPS_PROXY": "http://p:1"}, False),
-            ({"HTTPS_PROXY": "http://p:1"}, False),
-        ]
-        for env, present in cases:
-            with self.subTest(env=env), patch.dict(os.environ, env):
-                self.assertIs(lgi.session_proxy_present(), present)
-
     def test_a_missing_token_is_not_an_error_in_a_session(self):
         for token_env in ({"GITHUB_TOKEN": ""}, {}):
             with self.subTest(token_env=token_env):
                 fake = FakeApi(two_issues())
                 out, err = io.StringIO(), io.StringIO()
-                with patch.object(lgi, "api", fake), patch.dict(os.environ, IN_SESSION):
+                with patch.object(rest, "api", fake), patch.dict(os.environ, IN_SESSION):
                     os.environ.pop("GITHUB_TOKEN", None)
                     os.environ.update(token_env)
                     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                        code = lgi.main(["add", OWNER, REPO, "42", "--blocked-by", "17"])
+                        code = gil.main([slug(42), "--blocked_by", "17"])
                 self.assertEqual(code, 0, err.getvalue())
                 self.assertIn("Linked:", out.getvalue())
 
-    def test_without_a_token_no_authorization_header_is_sent(self):
-        opener = FakeOpener(FakeResponse(200, '{"id": 1}'))
-        with patch.object(lgi, "_OPENER", opener), patch.dict(os.environ, IN_SESSION):
-            lgi.api("GET", "/repos/o/r/issues/1", "")
-        self.assertIsNone(opener.requests[0].get_header("Authorization"))
-
-    def test_a_token_is_still_sent_in_a_session(self):
-        opener = FakeOpener(FakeResponse(200, '{"id": 1}'))
-        with patch.object(lgi, "_OPENER", opener), patch.dict(os.environ, IN_SESSION):
-            lgi.api("GET", "/repos/o/r/issues/1", "t0ken")
-        self.assertEqual(opener.requests[0].get_header("Authorization"), "Bearer t0ken")
-
-
-PROXY_DOCS = "https://docs.anthropic.com/en/docs/claude-code"
-GITHUB_DOCS = "https://docs.github.com/rest"
-PROXY_REFUSED = "session's proxy refused the request, so no change to GITHUB_TOKEN helps"
-GITHUB_REFUSED = "GitHub refused the request with the credential the Claude Code session's proxy"
-SKILL = "github-supplement:github-api-in-session"
-
-
-class TestSessionRefusals(unittest.TestCase):
-    """A 401 or 403 in a session is not about GITHUB_TOKEN, and must not say it is."""
-
-    def describe(self, status, message, documentation_url, env=IN_SESSION):
-        payload = {"message": message, "documentation_url": documentation_url}
-        with patch.dict(os.environ, env):
-            return lgi._describe_failure(status, payload, "")
-
-    def test_a_proxy_refusal_says_no_token_change_helps(self):
-        for status in (401, 403):
-            with self.subTest(status=status):
-                line = self.describe(status, "sessions are bound to their repositories", PROXY_DOCS)
-                self.assertIn(PROXY_REFUSED, line)
-                self.assertNotIn("check that GITHUB_TOKEN", line)
-
-    def test_a_proxy_refusal_is_not_read_as_a_missing_link(self):
-        line = self.describe(403, "Resource not accessible by integration", PROXY_DOCS)
-        self.assertIn(PROXY_REFUSED, line)
-        self.assertNotIn("does not exist", line)
-
-    def test_a_github_refusal_names_the_proxy_credential_and_the_skill(self):
-        for status in (401, 403):
-            with self.subTest(status=status):
-                line = self.describe(status, "Bad credentials", GITHUB_DOCS)
-                self.assertIn(GITHUB_REFUSED, line)
-                self.assertIn(SKILL, line)
-                self.assertNotIn("set and valid", line)
-
-    def test_the_relationship_403_still_leads_with_the_missing_link(self):
-        line = self.describe(403, "Resource not accessible by integration", GITHUB_DOCS)
-        self.assertIn("does not exist", line)
-        self.assertIn("403 (not 404)", line)
-        self.assertIn(GITHUB_REFUSED, line)
-        self.assertLess(line.index("does not exist"), line.index(GITHUB_REFUSED))
-        self.assertNotIn("issues: write", line)
-        self.assertNotIn("token lacks permission", line)
-
-    def test_outside_a_session_the_token_wording_stays(self):
-        line = self.describe(401, "Bad credentials", PROXY_DOCS, env={})
-        self.assertIn("check that GITHUB_TOKEN is set and valid", line)
-        self.assertNotIn("proxy", line)
-        line = self.describe(403, "Resource not accessible by integration", GITHUB_DOCS, env={})
-        self.assertIn("issues: write", line)
-        self.assertNotIn("proxy", line)
-
-    def test_a_refusal_reaches_the_report_through_api(self):
-        body = json.dumps({"message": "Not permitted", "documentation_url": PROXY_DOCS})
-        opener = FakeOpener(http_error(403, body))
-        with patch.object(lgi, "_OPENER", opener), patch.dict(os.environ, IN_SESSION):
-            with self.assertRaises(lgi.ApiError) as caught:
-                lgi.api("POST", "/repos/o/r/issues/1/dependencies/blocked_by", "", {"issue_id": 2})
-        self.assertIn(PROXY_REFUSED, caught.exception.message)
-
 
 # ---------------------------------------------------------------------------
-# show
+# Reading
 # ---------------------------------------------------------------------------
 
 
-class TestShow(unittest.TestCase):
+class TestRead(unittest.TestCase):
+    """A call with no values reads, and the report is keyed by the relation names."""
+
     def _fake_with_a_dependency(self):
         """#42 blocked by #17, and deliberately no parent and no sub-issues."""
         issues = two_issues()
@@ -760,73 +601,73 @@ class TestShow(unittest.TestCase):
         return fake
 
     def test_show_lists_each_relation(self):
-        code, out, err = run(["show", OWNER, REPO, "42"], self._fake_with_a_dependency())
+        code, out, err = run([slug(42)], self._fake_with_a_dependency())
         self.assertEqual(code, 0, err)
-        self.assertIn("Blocked by (1):", out)
+        self.assertIn("blocked_by (1):", out)
         self.assertIn(f"{OWNER}/{REPO}#42: Subject", out)
-        self.assertIn("Blocking: none", out)
-        self.assertIn("Sub-issues: none", out)
-        self.assertIn("Related: none", out)
+        self.assertIn("blocking: none", out)
+        self.assertIn("sub_issues: none", out)
+        self.assertIn("relates_to: none", out)
 
     def test_show_reports_a_parentless_issue_as_none(self):
         """GitHub answers `GET .../parent` with 404 when there is no parent."""
-        code, out, err = run(["show", OWNER, REPO, "42"], self._fake_with_a_dependency())
+        code, out, err = run([slug(42)], self._fake_with_a_dependency())
         self.assertEqual(code, 0, err)
-        self.assertIn("Parent: none", out)
+        self.assertIn("parent: none", out)
 
     def test_show_json_is_parseable_and_carries_every_relation(self):
-        code, out, err = run(["show", OWNER, REPO, "42", "--json"], self._fake_with_a_dependency())
+        code, out, err = run([slug(42), "--json"], self._fake_with_a_dependency())
         self.assertEqual(code, 0, err)
         payload = json.loads(out)
         self.assertEqual(payload["issue"], f"{OWNER}/{REPO}#42")
         self.assertEqual([i["number"] for i in payload["blocked_by"]], [17])
         self.assertIsNone(payload["parent"])
         self.assertEqual(payload["sub_issues"], [])
-        self.assertEqual(payload["related"], [])
+        self.assertEqual(payload["relates_to"], [])
 
     def test_show_reports_the_blocking_direction_from_the_stored_inverse(self):
         """#42 blocking #17 is stored as #17 blocked_by #42; show reads it back."""
         fake = FakeApi(two_issues(), links={("dependency", OWNER, REPO, 17): {4200}})
-        code, out, err = run(["show", OWNER, REPO, "42"], fake)
+        code, out, err = run([slug(42)], fake)
         self.assertEqual(code, 0, err)
-        self.assertIn("Blocking (1):", out)
+        self.assertIn("blocking (1):", out)
         self.assertIn("#17", out)
-        self.assertIn("Blocked by: none", out)
+        self.assertIn("blocked_by: none", out)
 
     def test_show_names_the_parent_when_the_issue_is_a_sub_issue(self):
         fake = FakeApi(two_issues(), links={("sub-issue", OWNER, REPO, 17): {4200}})
-        code, out, err = run(["show", OWNER, REPO, "42"], fake)
+        code, out, err = run([slug(42)], fake)
         self.assertEqual(code, 0, err)
-        self.assertIn("Parent:", out)
-        self.assertNotIn("Parent (1):", out)
+        self.assertIn("parent:", out)
+        self.assertNotIn("parent (1):", out)
         self.assertIn("Prerequisite", out)
 
     def test_show_lists_sub_issues_of_a_parent(self):
         fake = FakeApi(two_issues(), links={("sub-issue", OWNER, REPO, 42): {1700}})
-        code, out, err = run(["show", OWNER, REPO, "42"], fake)
+        code, out, err = run([slug(42)], fake)
         self.assertEqual(code, 0, err)
-        self.assertIn("Sub-issues (1):", out)
+        self.assertIn("sub_issues (1):", out)
 
     def test_show_lists_a_related_link_written_from_the_other_side(self):
         fake = FakeApi(two_issues(), links={("related", OWNER, REPO, 17): {4200}})
-        code, out, err = run(["show", OWNER, REPO, "42"], fake)
+        code, out, err = run([slug(42)], fake)
         self.assertEqual(code, 0, err)
-        self.assertIn("Related (1):", out)
+        self.assertIn("relates_to (1):", out)
         self.assertIn("Prerequisite", out)
 
     def test_show_makes_no_write_call(self):
         fake = self._fake_with_a_dependency()
-        run(["show", OWNER, REPO, "42"], fake)
+        run([slug(42)], fake)
         self.assertFalse([c for c in fake.calls if c[0] in ("POST", "DELETE", "PATCH")])
 
     def test_issue_line_names_the_repository_for_a_cross_repo_link(self):
-        line = lgi.issue_line(
+        line = gil.issue_line(
             {"number": 7, "title": "Other", "state": "open", "repository": {"full_name": "o/r"}}
         )
         self.assertIn("o/r#7", line)
 
     def test_issue_line_truncates_a_long_title(self):
-        line = lgi.issue_line({"number": 7, "title": "x" * 200, "state": "open"})
+        line = gil.issue_line({"number": 7, "title": "x" * 200, "state": "open"})
         self.assertLess(len(line), 100)
         self.assertIn("...", line)
 
@@ -837,7 +678,7 @@ class TestShow(unittest.TestCase):
 
 
 class TestWritesAreNotAssumed(unittest.TestCase):
-    """`api` returns 404 rather than raising, so each caller has to read it.
+    """`api` raises a 404 unless its caller allows one, so check which do.
 
     Getting this wrong prints `Linked:` and exits 0 for a write that never
     happened.
@@ -848,7 +689,7 @@ class TestWritesAreNotAssumed(unittest.TestCase):
             two_issues(),
             not_found=[("POST", f"/repos/{OWNER}/{REPO}/issues/42/dependencies/blocked_by")],
         )
-        code, out, err = run(["add", OWNER, REPO, "42", "--blocked-by", "17"], fake)
+        code, out, err = run([slug(42), "--blocked_by", "17"], fake)
         self.assertEqual(code, 1)
         self.assertNotIn("Linked:", out)
         self.assertIn("nothing was written", err)
@@ -860,7 +701,7 @@ class TestWritesAreNotAssumed(unittest.TestCase):
             links={("dependency", OWNER, REPO, 42): {1700}},
             not_found=[("DELETE", f"/repos/{OWNER}/{REPO}/issues/42/dependencies/blocked_by/1700")],
         )
-        code, out, err = run(["remove", OWNER, REPO, "42", "--blocked-by", "17"], fake)
+        code, out, err = run([slug(42), "--no-blocked_by", "17"], fake)
         self.assertEqual(code, 0, err)
         self.assertIn("Unlinked:", out)
 
@@ -870,7 +711,7 @@ class TestWritesAreNotAssumed(unittest.TestCase):
             two_issues(),
             not_found=[("GET", f"/repos/{OWNER}/{REPO}/issues/42/dependencies/blocked_by")],
         )
-        code, out, err = run(["remove", OWNER, REPO, "42", "--blocked-by", "17"], fake)
+        code, out, err = run([slug(42), "--no-blocked_by", "17"], fake)
         self.assertEqual(code, 1)
         self.assertNotIn("Already unlinked", out)
         self.assertIn("links are unknown", err)
@@ -881,14 +722,14 @@ class TestWritesAreNotAssumed(unittest.TestCase):
         `missing_ok` has to cover both, not only the status code.
         """
 
-        def api(method, path, token, body=None):
+        def api(method, path, token, body=None, **options):
             head = path.split("?")[0]
             for number, id_ in ((42, 4200), (17, 1700)):
                 if head.endswith(f"/issues/{number}"):
                     return 200, issue_payload(number, id_=id_)
             return 200, {"message": "unexpected object where a list belongs"}
 
-        code, out, err = run(["remove", OWNER, REPO, "42", "--blocked-by", "17"], api)
+        code, out, err = run([slug(42), "--no-blocked_by", "17"], api)
         self.assertEqual(code, 1)
         self.assertNotIn("Already unlinked", out)
         self.assertIn("links are unknown", err)
@@ -899,25 +740,19 @@ class TestWritesAreNotAssumed(unittest.TestCase):
             two_issues(),
             not_found=[("GET", f"/repos/{OWNER}/{REPO}/issues/42/sub_issues")],
         )
-        code, out, err = run(["show", OWNER, REPO, "42"], fake)
+        code, out, err = run([slug(42)], fake)
         self.assertEqual(code, 0, err)
-        self.assertIn("Sub-issues: none", out)
+        self.assertIn("sub_issues: none", out)
 
     def test_an_issue_payload_without_an_id_is_reported_not_raised(self):
         fake = FakeApi({(OWNER, REPO, 42): {"number": 42, "title": "No id"}})
-        code, _, err = run(["show", OWNER, REPO, "42"], fake)
+        code, _, err = run([slug(42)], fake)
         self.assertEqual(code, 1)
         self.assertIn("no issue id", err)
 
-    def test_a_post_is_never_retried(self):
-        """A POST that reached GitHub and lost its response would come back a
-        duplicate, turning a link that was created into a reported failure."""
-        self.assertNotIn("POST", lgi.IDEMPOTENT_METHODS)
-        self.assertEqual(sorted(lgi.IDEMPOTENT_METHODS), ["DELETE", "GET"])
-
 
 class TestRelated(unittest.TestCase):
-    """`--related`, through `.../relates_to`, which has no direction."""
+    """`--relates_to`, through `.../relates_to`, which has no direction."""
 
     RELATES_TO = f"/repos/{OWNER}/{REPO}/issues/42/relates_to"
 
@@ -926,7 +761,7 @@ class TestRelated(unittest.TestCase):
 
     def test_add_writes_the_other_id_to_the_subject(self):
         fake = FakeApi(two_issues())
-        code, out, err = run(["add", OWNER, REPO, "42", "--related", "17"], fake)
+        code, out, err = run([slug(42), "--relates_to", "17"], fake)
         self.assertEqual(code, 0, err)
         self.assertEqual(self.writes(fake), [("POST", self.RELATES_TO, {"issue_id": 1700})])
         self.assertIn(f"Linked: {OWNER}/{REPO}#42 is related to {OWNER}/{REPO}#17.", out)
@@ -935,14 +770,14 @@ class TestRelated(unittest.TestCase):
         """GitHub answers 422 for a second write of the same link, from either
         side, so the pre-read has to see a link the other issue holds."""
         fake = FakeApi(two_issues(), links={("related", OWNER, REPO, 17): {4200}})
-        code, out, err = run(["add", OWNER, REPO, "42", "--related", "17"], fake)
+        code, out, err = run([slug(42), "--relates_to", "17"], fake)
         self.assertEqual(code, 0, err)
         self.assertIn("Already linked:", out)
         self.assertEqual(self.writes(fake), [])
 
     def test_remove_deletes_from_the_subject_whichever_side_wrote_it(self):
         fake = FakeApi(two_issues(), links={("related", OWNER, REPO, 17): {4200}})
-        code, out, err = run(["remove", OWNER, REPO, "42", "--related", "17"], fake)
+        code, out, err = run([slug(42), "--no-relates_to", "17"], fake)
         self.assertEqual(code, 0, err)
         self.assertEqual(self.writes(fake), [("DELETE", f"{self.RELATES_TO}/1700", None)])
         self.assertIn("Unlinked:", out)
@@ -950,15 +785,15 @@ class TestRelated(unittest.TestCase):
 
     def test_removing_an_absent_link_is_success_without_a_call(self):
         fake = FakeApi(two_issues())
-        code, out, err = run(["remove", OWNER, REPO, "42", "--related", "17"], fake)
+        code, out, err = run([slug(42), "--no-relates_to", "17"], fake)
         self.assertEqual(code, 0, err)
         self.assertIn("Already unlinked:", out)
         self.assertEqual(self.writes(fake), [])
 
     def test_add_then_remove_returns_to_the_starting_state(self):
         fake = FakeApi(two_issues())
-        run(["add", OWNER, REPO, "42", "--related", "17"], fake)
-        code, _, err = run(["remove", OWNER, REPO, "17", "--related", "42"], fake)
+        run([slug(42), "--relates_to", "17"], fake)
+        code, _, err = run([slug(17), "--no-relates_to", "42"], fake)
         self.assertEqual(code, 0, err)
         self.assertEqual(fake.links[("related", OWNER, REPO, 42)], set())
 
@@ -970,14 +805,14 @@ class TestRelated(unittest.TestCase):
             links={("related", OWNER, REPO, 42): {1700}},
             not_found=[("DELETE", f"{self.RELATES_TO}/1700")],
         )
-        code, out, err = run(["remove", OWNER, REPO, "42", "--related", "17"], fake)
+        code, out, err = run([slug(42), "--no-relates_to", "17"], fake)
         self.assertEqual(code, 1)
         self.assertNotIn("Unlinked:", out)
         self.assertIn("the link may remain", err)
 
     def test_a_post_that_404s_is_a_failure(self):
         fake = FakeApi(two_issues(), not_found=[("POST", self.RELATES_TO)])
-        code, out, err = run(["add", OWNER, REPO, "42", "--related", "17"], fake)
+        code, out, err = run([slug(42), "--relates_to", "17"], fake)
         self.assertEqual(code, 1)
         self.assertNotIn("Linked:", out)
         self.assertIn("nothing was written", err)
@@ -986,35 +821,37 @@ class TestRelated(unittest.TestCase):
         issues = two_issues()
         issues[(OWNER, "other", 7)] = issue_payload(7, id_=700)
         fake = FakeApi(issues)
-        code, _, err = run(["add", OWNER, REPO, "42", "--related", f"{OWNER}/other#7"], fake)
+        code, _, err = run([slug(42), "--relates_to", f"{OWNER}/other#7"], fake)
         self.assertEqual(code, 0, err)
         self.assertEqual(self.writes(fake), [("POST", self.RELATES_TO, {"issue_id": 700})])
 
     def refused_with_403(self, ref, path=None, payload=None):
-        """Run `add --related ref` with a 403 carrying `payload` on `path`.
+        """Run `--relates_to ref` with a 403 carrying `payload` on `path`.
 
         `path` defaults to the `relates_to` POST; `octo/other#7` is the issue
         of another owner.
         """
         issues = two_issues()
         issues[("octo", "other", 7)] = issue_payload(7, id_=700)
-        payload = payload or {"message": "Resource not accessible by integration"}
-        error = lgi.ApiError(403, lgi._describe_failure(403, payload, ""), payload)
+        payload = payload or {"message": NOT_ACCESSIBLE}
         method_path = path or ("POST", self.RELATES_TO)
-        fake = FakeApi(issues, errors={method_path: error})
-        return run(["add", OWNER, REPO, "42", "--related", ref], fake)
+        fake = FakeApi(issues, errors={method_path: (403, payload)})
+        return run([slug(42), "--relates_to", ref], fake)
 
     def test_a_403_for_another_owner_names_the_owner(self):
-        """`_describe_failure` leads with a missing link, which another owner's
-        issue is not; GitHub refused that link with this 403."""
+        """GitHub refused a related link to another owner's issue with this 403,
+        so that is named ahead of the permission."""
         code, _, err = self.refused_with_403("octo/other#7")
         self.assertEqual(code, 1)
         self.assertIn(f"octo is not {OWNER}", err)
+        self.assertLess(err.index("another owner"), err.index("issues: write"))
+        self.assertNotIn("does not exist", err)
 
     def test_a_403_within_the_owner_carries_no_owner_note(self):
         code, _, err = self.refused_with_403("17")
         self.assertEqual(code, 1)
-        self.assertIn("does not exist", err)
+        self.assertIn("lacks permission", err)
+        self.assertNotIn("does not exist", err)
         self.assertNotIn("another owner", err)
 
     def test_a_403_on_looking_up_the_other_issue_carries_no_owner_note(self):
@@ -1041,7 +878,7 @@ class TestRelated(unittest.TestCase):
 
     def test_dry_run_writes_nothing(self):
         fake = FakeApi(two_issues())
-        code, out, err = run(["add", OWNER, REPO, "42", "--related", "17", "--dry-run"], fake)
+        code, out, err = run([slug(42), "--relates_to", "17", "--dry-run"], fake)
         self.assertEqual(code, 0, err)
         self.assertIn("Would link:", out)
         self.assertEqual(self.writes(fake), [])
@@ -1056,25 +893,21 @@ class TestRepeatedReference(unittest.TestCase):
 
     def test_the_same_reference_added_twice_is_written_once(self):
         fake = FakeApi(two_issues())
-        code, out, err = run(
-            ["add", OWNER, REPO, "42", "--blocked-by", "17", "--blocked-by", "#17"], fake
-        )
+        code, out, err = run([slug(42), "--blocked_by", "17", "--blocked_by", "#17"], fake)
         self.assertEqual(code, 0, err)
         self.assertEqual(len([c for c in fake.calls if c[0] == "POST"]), 1)
         self.assertIn("Already linked:", out)
 
     def test_the_same_reference_removed_twice_is_deleted_once(self):
         fake = FakeApi(two_issues(), links={("dependency", OWNER, REPO, 42): {1700}})
-        code, out, err = run(
-            ["remove", OWNER, REPO, "42", "--blocked-by", "17", "--blocked-by", "#17"], fake
-        )
+        code, out, err = run([slug(42), "--no-blocked_by", "17", "--no-blocked_by", "#17"], fake)
         self.assertEqual(code, 0, err)
         self.assertEqual(len([c for c in fake.calls if c[0] == "DELETE"]), 1)
         self.assertIn("Already unlinked:", out)
 
     def test_a_reference_to_the_subject_does_not_refetch_it(self):
         fake = FakeApi(two_issues())
-        code, _, _ = run(["add", OWNER, REPO, "42", "--blocked-by", "42"], fake)
+        code, _, _ = run([slug(42), "--blocked_by", "42"], fake)
         self.assertEqual(code, 1)
         lookups = [c for c in fake.calls if c == ("GET", f"/repos/{OWNER}/{REPO}/issues/42", None)]
         self.assertEqual(len(lookups), 1)
@@ -1100,7 +933,7 @@ class TestOneParent(unittest.TestCase):
 
     def test_moving_a_sub_issue_is_refused_without_the_flag(self):
         fake = self.child_of_17()
-        code, out, err = run(["add", OWNER, REPO, "42", "--child-of", "19"], fake)
+        code, out, err = run([slug(42), "--parent", "19"], fake)
         self.assertEqual(code, 1)
         self.assertNotIn("Linked:", out)
         self.assertIn("--replace-parent", err)
@@ -1110,7 +943,7 @@ class TestOneParent(unittest.TestCase):
         """GitHub's own 422 does not say which parent, which is the whole point
         of reading it first."""
         fake = self.child_of_17()
-        code, _, err = run(["add", OWNER, REPO, "42", "--child-of", "19"], fake)
+        code, _, err = run([slug(42), "--parent", "19"], fake)
         self.assertEqual(code, 1)
         self.assertIn(f"{OWNER}/{REPO}#17", err)
 
@@ -1120,30 +953,28 @@ class TestOneParent(unittest.TestCase):
         fake.issues[(OWNER, REPO, 17)] = dict(
             fake.issues[(OWNER, REPO, 17)], repository={"full_name": "octo/other"}
         )
-        code, _, err = run(["add", OWNER, REPO, "42", "--child-of", "19"], fake)
+        code, _, err = run([slug(42), "--parent", "19"], fake)
         self.assertEqual(code, 1)
         self.assertIn("octo/other#17", err)
 
     def test_a_refused_move_writes_nothing(self):
         """The point of the pre-read is that the 422 never has to happen."""
         fake = self.child_of_17()
-        run(["add", OWNER, REPO, "42", "--child-of", "19"], fake)
+        run([slug(42), "--parent", "19"], fake)
         self.assertEqual(self.posts(fake), [])
         self.assertEqual(fake.links[("sub-issue", OWNER, REPO, 17)], {4200})
 
     def test_parent_of_is_guarded_from_the_uninverted_side_too(self):
-        """`--parent-of` puts the operand in the other position; same rule."""
+        """`--sub_issues` puts the operand in the other position; same rule."""
         fake = self.child_of_17()
-        code, _, err = run(["add", OWNER, REPO, "19", "--parent-of", "42"], fake)
+        code, _, err = run([slug(19), "--sub_issues", "42"], fake)
         self.assertEqual(code, 1)
         self.assertIn("--replace-parent", err)
         self.assertEqual(self.posts(fake), [])
 
     def test_replace_parent_moves_it_and_says_so(self):
         fake = self.child_of_17()
-        code, out, err = run(
-            ["add", OWNER, REPO, "42", "--child-of", "19", "--replace-parent"], fake
-        )
+        code, out, err = run([slug(42), "--parent", "19", "--replace-parent"], fake)
         self.assertEqual(code, 0, err)
         self.assertIn("Linked:", out)
         self.assertIn(f"replacing {OWNER}/{REPO}#17 as its parent", out)
@@ -1154,7 +985,7 @@ class TestOneParent(unittest.TestCase):
     def test_a_parentless_operand_is_linked_without_asking_to_replace(self):
         """`replace_parent` is for the move; a plain adoption must not send it."""
         fake = FakeApi(three_issues())
-        code, out, err = run(["add", OWNER, REPO, "42", "--child-of", "19"], fake)
+        code, out, err = run([slug(42), "--parent", "19"], fake)
         self.assertEqual(code, 0, err)
         self.assertIn("Linked:", out)
         self.assertNotIn("replacing", out)
@@ -1162,7 +993,7 @@ class TestOneParent(unittest.TestCase):
 
     def test_re_adding_the_parent_it_already_has_is_not_a_move(self):
         fake = self.child_of_17()
-        code, out, err = run(["add", OWNER, REPO, "42", "--child-of", "17"], fake)
+        code, out, err = run([slug(42), "--parent", "17"], fake)
         self.assertEqual(code, 0, err)
         self.assertIn("Already linked:", out)
         self.assertNotIn("replacing", out)
@@ -1171,7 +1002,7 @@ class TestOneParent(unittest.TestCase):
     def test_a_dependency_add_never_reads_the_parent(self):
         """Only the sub-issue family has the rule, so only it pays for the read."""
         fake = FakeApi(two_issues())
-        code, _, err = run(["add", OWNER, REPO, "42", "--blocked-by", "17"], fake)
+        code, _, err = run([slug(42), "--blocked_by", "17"], fake)
         self.assertEqual(code, 0, err)
         self.assertEqual(self.parent_calls(fake), [])
 
@@ -1179,11 +1010,11 @@ class TestOneParent(unittest.TestCase):
         """A fake whose `/parent` answers 200 with something that is not an issue."""
 
         class Fake(FakeApi):
-            def __call__(self, method, path, token, body=None):
+            def __call__(self, method, path, token, body=None, **options):
                 if method == "GET" and path.split("?")[0].endswith("/issues/42/parent"):
                     self.calls.append((method, path, body))
                     return 200, payload
-                return super().__call__(method, path, token, body)
+                return super().__call__(method, path, token, body, **options)
 
         return Fake(three_issues(), links={("sub-issue", OWNER, REPO, 17): {4200}})
 
@@ -1196,9 +1027,7 @@ class TestOneParent(unittest.TestCase):
         for payload in (["not", "a", "dict"], {"number": 17}, {"id": 1700}, None):
             with self.subTest(payload=payload):
                 fake = self.unreadable_parent(payload)
-                code, out, err = run(
-                    ["add", OWNER, REPO, "42", "--child-of", "19", "--replace-parent"], fake
-                )
+                code, out, err = run([slug(42), "--parent", "19", "--replace-parent"], fake)
                 self.assertEqual(code, 1)
                 self.assertIn("already has a parent is unknown", err)
                 self.assertNotIn("Linked:", out)
@@ -1213,9 +1042,7 @@ class TestOneParent(unittest.TestCase):
         assertions below hold just as well for a `parent_of` that never asks
         `/parent`, so on their own they would cover nothing."""
         fake = FakeApi(three_issues())
-        code, out, err = run(
-            ["add", OWNER, REPO, "42", "--child-of", "19", "--replace-parent"], fake
-        )
+        code, out, err = run([slug(42), "--parent", "19", "--replace-parent"], fake)
         self.assertEqual(code, 0, err)
         self.assertEqual(
             self.parent_calls(fake), [("GET", f"/repos/{OWNER}/{REPO}/issues/42/parent")]
@@ -1227,16 +1054,12 @@ class TestOneParent(unittest.TestCase):
         """Sending it whenever the flag is present would turn a pre-read that
         missed a parent into a silent move; the 422 is the safer failure."""
         moved = self.child_of_17()
-        code, _, err = run(
-            ["add", OWNER, REPO, "42", "--child-of", "19", "--replace-parent"], moved
-        )
+        code, _, err = run([slug(42), "--parent", "19", "--replace-parent"], moved)
         self.assertEqual(code, 0, err)
         self.assertTrue(self.posts(moved)[0][2].get("replace_parent"))
 
         fresh = FakeApi(three_issues())
-        code, _, err = run(
-            ["add", OWNER, REPO, "42", "--child-of", "19", "--replace-parent"], fresh
-        )
+        code, _, err = run([slug(42), "--parent", "19", "--replace-parent"], fresh)
         self.assertEqual(code, 0, err)
         self.assertNotIn("replace_parent", self.posts(fresh)[0][2])
 
@@ -1244,7 +1067,7 @@ class TestOneParent(unittest.TestCase):
         """Two moves of one issue in a call: the second must see the first."""
         fake = self.child_of_17()
         code, _out, err = run(
-            ["add", OWNER, REPO, "42", "--child-of", "19", "--child-of", "17", "--replace-parent"],
+            [slug(42), "--parent", "19", "--parent", "17", "--replace-parent"],
             fake,
         )
         self.assertEqual(code, 0, err)
@@ -1257,17 +1080,15 @@ class TestOneParent(unittest.TestCase):
 
     def test_removing_a_parent_lets_the_next_add_proceed_without_the_flag(self):
         fake = self.child_of_17()
-        code, out, err = run(["remove", OWNER, REPO, "42", "--child-of", "17"], fake)
+        code, out, err = run([slug(42), "--no-parent", "17"], fake)
         self.assertEqual(code, 0, err)
-        code, out, err = run(["add", OWNER, REPO, "42", "--child-of", "19"], fake)
+        code, out, err = run([slug(42), "--parent", "19"], fake)
         self.assertEqual(code, 0, err)
         self.assertIn("Linked:", out)
 
     def test_dry_run_previews_the_move_without_writing(self):
         fake = self.child_of_17()
-        code, out, err = run(
-            ["add", OWNER, REPO, "42", "--child-of", "19", "--replace-parent", "--dry-run"], fake
-        )
+        code, out, err = run([slug(42), "--parent", "19", "--replace-parent", "--dry-run"], fake)
         self.assertEqual(code, 0, err)
         self.assertIn("Would link:", out)
         self.assertIn(f"replacing {OWNER}/{REPO}#17 as its parent", out)
@@ -1275,7 +1096,7 @@ class TestOneParent(unittest.TestCase):
 
     def test_dry_run_refuses_the_move_it_would_refuse_for_real(self):
         fake = self.child_of_17()
-        code, _, err = run(["add", OWNER, REPO, "42", "--child-of", "19", "--dry-run"], fake)
+        code, _, err = run([slug(42), "--parent", "19", "--dry-run"], fake)
         self.assertEqual(code, 1)
         self.assertIn("--replace-parent", err)
 
@@ -1286,7 +1107,7 @@ class TestDryRunPreviewsTheRealRun(unittest.TestCase):
     def test_a_reference_named_twice_previews_as_it_would_run(self):
         fake = FakeApi(two_issues())
         code, out, err = run(
-            ["add", OWNER, REPO, "42", "--blocked-by", "17", "--blocked-by", "#17", "--dry-run"],
+            [slug(42), "--blocked_by", "17", "--blocked_by", "#17", "--dry-run"],
             fake,
         )
         self.assertEqual(code, 0, err)
@@ -1297,7 +1118,7 @@ class TestDryRunPreviewsTheRealRun(unittest.TestCase):
     def test_a_reference_removed_twice_previews_as_it_would_run(self):
         fake = FakeApi(two_issues(), links={("dependency", OWNER, REPO, 42): {1700}})
         code, out, err = run(
-            ["remove", OWNER, REPO, "42", "--blocked-by", "17", "--blocked-by", "17", "--dry-run"],
+            [slug(42), "--no-blocked_by", "17", "--no-blocked_by", "17", "--dry-run"],
             fake,
         )
         self.assertEqual(code, 0, err)
@@ -1309,60 +1130,15 @@ class TestReportOrder(unittest.TestCase):
     def test_the_report_follows_the_order_the_flags_were_typed(self):
         """One list per flag would order the report by RELATIONS instead."""
         fake = FakeApi(three_issues())
-        code, out, err = run(
-            ["add", OWNER, REPO, "42", "--parent-of", "19", "--blocked-by", "17"], fake
-        )
+        code, out, err = run([slug(42), "--sub_issues", "19", "--blocked_by", "17"], fake)
         self.assertEqual(code, 0, err)
         self.assertLess(out.index("#19"), out.index("#17"))
 
     def test_the_reverse_order_reports_in_reverse(self):
         fake = FakeApi(three_issues())
-        code, out, err = run(
-            ["add", OWNER, REPO, "42", "--blocked-by", "17", "--parent-of", "19"], fake
-        )
+        code, out, err = run([slug(42), "--blocked_by", "17", "--sub_issues", "19"], fake)
         self.assertEqual(code, 0, err)
         self.assertLess(out.index("#17"), out.index("#19"))
-
-
-class TestRetryDelay(unittest.TestCase):
-    """Retrying on a flat delay while GitHub asks for longer earns the next 429."""
-
-    def test_retry_after_is_honored(self):
-        self.assertEqual(lgi._retry_delay({"Retry-After": "30"}), 30.0)
-
-    def test_a_missing_or_unparseable_header_falls_back_to_the_default(self):
-        for headers in ({}, None, {"Retry-After": "in a bit"}):
-            with self.subTest(headers=headers):
-                self.assertEqual(lgi._retry_delay(headers), lgi.RETRY_DELAY_SECONDS)
-
-    def test_a_shorter_retry_after_does_not_shorten_the_default(self):
-        self.assertEqual(lgi._retry_delay({"Retry-After": "0"}), lgi.RETRY_DELAY_SECONDS)
-
-    def test_a_wait_past_the_cap_declines_the_retry(self):
-        """Sleeping the cap and retrying anyway just earns the same refusal."""
-        self.assertIsNone(lgi._retry_delay({"Retry-After": "3600"}))
-
-    def test_a_primary_limit_reset_is_read_as_a_timestamp(self):
-        """A reset is absolute, so the wait is its distance from now."""
-        soon = str(int(time.time()) + 10)
-        delay = lgi._retry_delay({"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": soon})
-        self.assertIsNotNone(delay)
-        self.assertGreater(delay, lgi.RETRY_DELAY_SECONDS)
-        self.assertLessEqual(delay, 10.0)
-
-    def test_a_distant_reset_declines_the_retry(self):
-        far = str(int(time.time()) + 3600)
-        self.assertIsNone(
-            lgi._retry_delay({"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": far})
-        )
-
-    def test_a_reset_with_quota_left_is_not_a_wait(self):
-        """The reset rides on every response; only a spent quota makes it one."""
-        headers = {
-            "X-RateLimit-Remaining": "4999",
-            "X-RateLimit-Reset": str(int(time.time()) + 3600),
-        }
-        self.assertEqual(lgi._retry_delay(headers), lgi.RETRY_DELAY_SECONDS)
 
 
 class TestRedirect(unittest.TestCase):
@@ -1371,9 +1147,9 @@ class TestRedirect(unittest.TestCase):
     def test_a_redirected_write_is_a_failure_not_a_link(self):
         """The refusal lands on the POST, which is the call a rename rewrites."""
 
-        def api(method, path, token, body=None):
+        def api(method, path, token, body=None, **options):
             if method == "POST":
-                raise lgi.ApiError(301, lgi._describe_failure(301, {"message": "Moved"}, ""))
+                raise rest.ApiError(301, rest._describe_failure(301, {"message": "Moved"}, ""))
             if path.endswith("/issues/42"):
                 return 200, issue_payload(42, id_=4200)
             if path.endswith("/issues/17"):
@@ -1381,105 +1157,12 @@ class TestRedirect(unittest.TestCase):
             return 200, []
 
         out, err = io.StringIO(), io.StringIO()
-        with patch.object(lgi, "api", api), patch.dict(os.environ, {"GITHUB_TOKEN": "t"}):
+        with patch.object(rest, "api", api), patch.dict(os.environ, {"GITHUB_TOKEN": "t"}):
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                code = lgi.main(["add", OWNER, REPO, "42", "--blocked-by", "17"])
+                code = gil.main([slug(42), "--blocked_by", "17"])
         self.assertEqual(code, 1)
         self.assertNotIn("Linked:", out.getvalue())
         self.assertIn("renamed", err.getvalue())
-
-    def test_the_opener_refuses_to_follow(self):
-        handler = lgi._NoRedirect()
-        self.assertIsNone(handler.redirect_request(None, None, 301, "", {}, "http://x/"))
-
-    def test_the_installed_handler_raises_rather_than_returning_the_redirect(self):
-        """Returning None from `redirect_request` has to end as an error.
-
-        The refusal is only worth anything if urllib turns it into an
-        HTTPError; were the 301 handed back instead, `api` would read it as a
-        response and a write would report success having written nothing.
-        """
-        self.assertTrue(any(isinstance(h, lgi._NoRedirect) for h in lgi._OPENER.handlers))
-        request = lgi.https_request(f"{lgi.API_ROOT}/repos/o/r/issues/1")
-        with self.assertRaises(urllib.error.HTTPError) as caught:
-            lgi._OPENER.error(
-                "http",
-                request,
-                io.BytesIO(b""),
-                301,
-                "Moved Permanently",
-                {"location": f"{lgi.API_ROOT}/repos/new/name/issues/1"},
-            )
-        self.assertEqual(caught.exception.code, 301)
-
-    def test_api_calls_through_the_opener_and_reports_the_rename(self):
-        """`urlopen` would follow the redirect; only `_OPENER` refuses it."""
-        opener = FakeOpener(http_error(301, '{"message": "Moved Permanently"}'))
-        with patch.object(lgi, "_OPENER", opener):
-            with self.assertRaises(lgi.ApiError) as caught:
-                lgi.api("POST", "/repos/o/r/issues/1/dependencies/blocked_by", "t", {"issue_id": 2})
-        self.assertEqual([method for method, _ in opener.calls], ["POST"])
-        self.assertEqual(caught.exception.status, 301)
-        self.assertIn("renamed", caught.exception.message)
-
-
-class TestRetryLoop(unittest.TestCase):
-    """What `api` does with the one retry a 5xx and a rate limit are worth."""
-
-    def test_a_500_carrying_a_distant_reset_is_still_retried(self):
-        """`X-RateLimit-Reset` is on every response, so it must not cancel this."""
-        headers = {
-            "X-RateLimit-Remaining": "4999",
-            "X-RateLimit-Reset": str(int(time.time()) + 3600),
-        }
-        opener = FakeOpener(http_error(500, "", headers), FakeResponse(200, '{"id": 1}'))
-        with patch.object(lgi, "_OPENER", opener), patch("time.sleep") as slept:
-            self.assertEqual(lgi.api("GET", "/repos/o/r/issues/1", "t"), (200, {"id": 1}))
-        self.assertEqual(len(opener.calls), 2)
-        self.assertEqual(slept.call_args[0][0], lgi.RETRY_DELAY_SECONDS)
-
-    def test_a_spent_quota_resetting_in_an_hour_is_not_slept_through(self):
-        headers = {
-            "X-RateLimit-Remaining": "0",
-            "X-RateLimit-Reset": str(int(time.time()) + 3600),
-        }
-        opener = FakeOpener(http_error(403, '{"message": "rate limit exceeded"}', headers))
-        with patch.object(lgi, "_OPENER", opener), patch("time.sleep") as slept:
-            with self.assertRaises(lgi.ApiError) as caught:
-                lgi.api("GET", "/repos/o/r/issues/1", "t")
-        self.assertEqual(caught.exception.status, 403)
-        self.assertEqual(len(opener.calls), 1)
-        slept.assert_not_called()
-
-
-class TestPagination(unittest.TestCase):
-    """`paged` walks pages, and a later page it cannot read is truncation."""
-
-    def _api(self, pages):
-        seen = []
-
-        def api(method, path, token, body=None):
-            page = int(path.split("&page=")[1])
-            seen.append(page)
-            return pages[page - 1] if page <= len(pages) else (200, [])
-
-        return api, seen
-
-    def test_every_page_is_walked_until_a_short_one(self):
-        full = [{"id": n} for n in range(100)]
-        api, seen = self._api([(200, full), (200, [{"id": 999}])])
-        with patch.object(lgi, "api", api):
-            items = lgi.paged("/p", "t")
-        self.assertEqual(len(items), 101)
-        self.assertEqual(seen, [1, 2])
-
-    def test_an_unreadable_later_page_raises_rather_than_truncating(self):
-        full = [{"id": n} for n in range(100)]
-        api, _ = self._api([(200, full), (404, None)])
-        with patch.object(lgi, "api", api):
-            with self.assertRaises(lgi.ApiError) as caught:
-                lgi.paged("/p", "t")
-        self.assertIn("page 2", caught.exception.message)
 
 
 class TestShowCounts(unittest.TestCase):
@@ -1488,7 +1171,7 @@ class TestShowCounts(unittest.TestCase):
     def test_an_entry_that_is_not_an_issue_is_not_counted(self):
         blocked_by = f"/repos/{OWNER}/{REPO}/issues/42/dependencies/blocked_by"
 
-        def api(method, path, token, body=None):
+        def api(method, path, token, body=None, **options):
             if path.endswith("/issues/42"):
                 return 200, issue_payload(42, id_=4200)
             if path.startswith(blocked_by):
@@ -1498,17 +1181,17 @@ class TestShowCounts(unittest.TestCase):
             return 200, []
 
         out, err = io.StringIO(), io.StringIO()
-        with patch.object(lgi, "api", api), patch.dict(os.environ, {"GITHUB_TOKEN": "t"}):
+        with patch.object(rest, "api", api), patch.dict(os.environ, {"GITHUB_TOKEN": "t"}):
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                code = lgi.main(["show", OWNER, REPO, "42"])
+                code = gil.main([slug(42)])
         self.assertEqual(code, 0, err.getvalue())
-        self.assertIn("Blocked by (1):", out.getvalue())
+        self.assertIn("blocked_by (1):", out.getvalue())
 
     def test_a_list_of_only_unreadable_entries_is_not_reported_as_none(self):
         """`none` denies the link; entries that carried no issue do not."""
         blocked_by = f"/repos/{OWNER}/{REPO}/issues/42/dependencies/blocked_by"
 
-        def api(method, path, token, body=None):
+        def api(method, path, token, body=None, **options):
             if path.endswith("/issues/42"):
                 return 200, issue_payload(42, id_=4200)
             if path.startswith(blocked_by):
@@ -1518,107 +1201,290 @@ class TestShowCounts(unittest.TestCase):
             return 200, []
 
         out, err = io.StringIO(), io.StringIO()
-        with patch.object(lgi, "api", api), patch.dict(os.environ, {"GITHUB_TOKEN": "t"}):
+        with patch.object(rest, "api", api), patch.dict(os.environ, {"GITHUB_TOKEN": "t"}):
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                code = lgi.main(["show", OWNER, REPO, "42"])
+                code = gil.main([slug(42)])
         self.assertEqual(code, 0, err.getvalue())
-        self.assertIn("Blocked by: 1 unreadable", out.getvalue())
-        self.assertNotIn("Blocked by: none", out.getvalue())
+        self.assertIn("blocked_by: 1 unreadable", out.getvalue())
+        self.assertNotIn("blocked_by: none", out.getvalue())
         # The endpoints that really answered with nothing still say so.
-        self.assertIn("Blocking: none", out.getvalue())
-
-
-class TestFailureLines(unittest.TestCase):
-    def test_a_response_with_no_body_does_not_render_the_status_twice(self):
-        line = lgi._describe_failure(404, None, "", fallback="the endpoint answered 404")
-        self.assertEqual(line, "HTTP 404: the endpoint answered 404")
-
-    def test_the_status_is_still_the_last_resort_when_no_fallback_is_given(self):
-        self.assertEqual(lgi._describe_failure(500, None, ""), "HTTP 500: HTTP 500")
-
-    def test_a_body_still_wins_over_the_fallback(self):
-        line = lgi._describe_failure(404, {"message": "Not Found"}, "", fallback="unused")
-        self.assertEqual(line, "HTTP 404: Not Found")
+        self.assertIn("blocking: none", out.getvalue())
 
 
 class TestRelations(unittest.TestCase):
     def test_every_relation_is_reachable_by_its_own_flag(self):
-        self.assertEqual(len(lgi.RELATION_BY_FLAG), len(lgi.RELATIONS))
-        for relation in lgi.RELATIONS:
-            with self.subTest(flag=relation.flag):
-                self.assertTrue(relation.flag.startswith("--"))
-                self.assertIs(lgi.RELATION_BY_FLAG[relation.flag], relation)
+        self.assertEqual(len(gil.RELATION_BY_NAME), len(gil.RELATIONS))
+        parser = gil.build_parser()
+        for relation in gil.RELATIONS:
+            with self.subTest(flag=f"--{relation.name}"):
+                self.assertIs(gil.RELATION_BY_NAME[relation.name], relation)
+                args = parser.parse_args(["1", f"--{relation.name}"])
+                self.assertEqual(args.ops, [rest.FlagOp(relation.name, False, ())])
+
+    def test_each_relation_is_named_for_its_read_endpoint(self):
+        """The flag, the report row and the --json key are all GitHub's name."""
+        for relation in gil.RELATIONS:
+            with self.subTest(relation=relation.name):
+                self.assertEqual(relation.read_path.split("/")[-1], relation.name)
 
     def test_each_family_has_one_plain_and_one_inverted_direction(self):
         for family in ("dependency", "sub-issue"):
-            directions = sorted(r.inverted for r in lgi.RELATIONS if r.family == family)
+            directions = sorted(r.inverted for r in gil.RELATIONS if r.family == family)
             self.assertEqual(directions, [False, True], family)
 
     def test_the_related_family_has_one_plain_direction_only(self):
         """A related link reads the same from both sides, so an inverse flag
         would write the same link through another endpoint."""
-        directions = [r.inverted for r in lgi.RELATIONS if r.family == "related"]
+        directions = [r.inverted for r in gil.RELATIONS if r.family == "related"]
         self.assertEqual(directions, [False])
 
     def test_members_path_differs_by_family(self):
-        holder = lgi.Issue(OWNER, REPO, 42, 4200, "t", False)
-        self.assertTrue(lgi.members_path("dependency", holder).endswith("/dependencies/blocked_by"))
-        self.assertTrue(lgi.members_path("sub-issue", holder).endswith("/sub_issues"))
-        self.assertTrue(lgi.members_path("related", holder).endswith("/relates_to"))
+        holder = gil.Issue(OWNER, REPO, 42, 4200, "t", False)
+        self.assertTrue(gil.members_path("dependency", holder).endswith("/dependencies/blocked_by"))
+        self.assertTrue(gil.members_path("sub-issue", holder).endswith("/sub_issues"))
+        self.assertTrue(gil.members_path("related", holder).endswith("/relates_to"))
 
     def test_an_unknown_family_fails_rather_than_reaching_another_endpoint(self):
-        holder = lgi.Issue(OWNER, REPO, 42, 4200, "t", False)
+        holder = gil.Issue(OWNER, REPO, 42, 4200, "t", False)
         with self.assertRaises(KeyError):
-            lgi.members_path("relatd", holder)
-        with patch.object(lgi, "api", FakeApi(two_issues())), self.assertRaises(ValueError):
-            lgi.remove_link("relatd", holder, holder, "t")
+            gil.members_path("relatd", holder)
+        with patch.object(rest, "api", FakeApi(two_issues())), self.assertRaises(ValueError):
+            gil.remove_link("relatd", holder, holder, "t")
 
     def test_script_is_executable(self):
-        path = os.path.join(BIN, "link_gh_issues.py")
+        path = os.path.join(BIN, "gh_issue_link.py")
         self.assertTrue(os.stat(path).st_mode & stat.S_IXUSR)
 
     def test_docstring_records_which_relations_are_not_handled(self):
         """The 'why not' is the part a future reader is most likely to undo."""
-        self.assertIn("Relations this script does not handle", lgi.__doc__)
-        self.assertIn("duplicate of", lgi.__doc__)
+        self.assertIn("Relations this script does not handle", gil.__doc__)
+        self.assertIn("duplicate of", gil.__doc__)
 
     def test_the_help_epilog_agrees_with_the_docstring(self):
         """`--help` is prose too, and it drifted from the docstring once."""
-        epilog = lgi.build_parser().epilog
+        epilog = gil.build_parser().epilog
         self.assertIn("not handled here", epilog)
         self.assertNotIn("no API", epilog)
 
     def test_docstring_records_the_one_parent_rule(self):
         """Refusing the move is a deliberate difference from sub_issue_write,
         so the reason has to be where a reader will look for it."""
-        self.assertIn("An issue gets exactly one parent", lgi.__doc__)
-        self.assertIn("--replace-parent", lgi.__doc__)
+        self.assertIn("An issue gets exactly one parent", gil.__doc__)
+        self.assertIn("--replace-parent", gil.__doc__)
 
     def test_usage_examples_keep_their_line_continuations(self):
         """A non-raw docstring would eat the trailing backslashes, and the
         multi-line examples would then be uncopyable."""
-        self.assertIn("<issue> \\\n", lgi.__doc__)
+        self.assertIn("[--no-RELATION X...]... \\\n", gil.__doc__)
 
 
-class TestStandardLibraryOnly(unittest.TestCase):
-    """The docstring promises standard library only; nothing enforced it."""
+class TestCommandLine(unittest.TestCase):
+    """The flags: what each spelling does, and what is refused before any call."""
 
-    ALLOWED_NON_STDLIB = frozenset()
+    def parse(self, *argv):
+        return gil.build_parser().parse_args(list(argv))
 
-    def test_no_third_party_imports(self):
-        module_path = os.path.join(BIN, "link_gh_issues.py")
-        with open(module_path, encoding="utf-8") as handle:
-            source = handle.read()
-        names = set()
-        for node in ast.walk(ast.parse(source)):
-            if isinstance(node, ast.Import):
-                names.update(alias.name.split(".")[0] for alias in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-                names.add(node.module.split(".")[0])
-        third_party = {
-            name for name in names - self.ALLOWED_NON_STDLIB if name not in sys.stdlib_module_names
+    def refused(self, *argv):
+        return refused_by(self, gil.main, FakeApi(two_issues()), argv)
+
+    def test_every_spelling_of_every_relation_is_accepted(self):
+        for relation in gil.RELATIONS:
+            spellings = {
+                relation.name,
+                relation.alias,
+                relation.name.replace("_", ""),
+                relation.name.replace("_", "-"),
+            }
+            for spelling in spellings:
+                with self.subTest(spelling=spelling):
+                    args = self.parse("1", f"--{spelling}", "2", f"--no-{spelling}", "3")
+                    self.assertEqual(
+                        args.ops,
+                        [
+                            rest.FlagOp(relation.name, False, ("2",)),
+                            rest.FlagOp(relation.name, True, ("3",)),
+                        ],
+                    )
+
+    def test_a_prefix_of_a_flag_is_refused(self):
+        for flag in ("--sub_i", "--relates", "--blocked", "--no-sub_i", "--rep", "--dry"):
+            with self.subTest(flag=flag):
+                self.assertIn("unrecognized arguments", self.refused(slug(42), flag, "17"))
+
+    def test_the_usage_shows_the_name_and_alias_only(self):
+        """The other spellings are accepted but not offered."""
+        text = gil.build_parser().format_help()
+        self.assertIn("--relates_to, --rel", text)
+        self.assertIn("--no-relates_to, --no-rel", text)
+        self.assertNotIn("--relates-to", text)
+        self.assertNotIn("--relatesto", text)
+
+    def test_a_removal_with_no_values_is_an_error(self):
+        for flag in ("--no-blocked_by", "--no-sub", "--no-parent"):
+            with self.subTest(flag=flag):
+                self.assertIn("expected", self.refused(slug(42), flag))
+
+    def test_parent_takes_one_value(self):
+        """An issue has one parent."""
+        self.assertIn("unrecognized arguments", self.refused(slug(42), "--parent", "17", "19"))
+
+    def test_json_is_refused_on_a_call_that_writes(self):
+        self.assertIn("--json", self.refused(slug(42), "--blocked_by", "17", "--json"))
+
+    def test_mixed_flags_run_in_the_order_typed(self):
+        fake = FakeApi(three_issues(), links={("dependency", OWNER, REPO, 42): {1700}})
+        code, out, err = run([slug(42), "--no-bby", "17", "--rel", "19", "--sub", "19"], fake)
+        self.assertEqual(code, 0, err)
+        unlinked = out.index(f"Unlinked: {slug(42)} is blocked by {slug(17)}")
+        linked = out.index(f"Linked: {slug(42)} is related to {slug(19)}")
+        parent_of = out.index(f"Linked: {slug(42)} is the parent of {slug(19)}")
+        self.assertLess(unlinked, linked)
+        self.assertLess(linked, parent_of)
+        self.assertNotIn("Nothing was written", err)
+
+    def test_a_flag_with_no_values_in_a_call_that_writes_is_refused(self):
+        """`--sub_issues 2 --blocked_by #3`, the `#3` lost to the shell, must not
+        link #2, read blocked_by and exit 0 with the blocker never written."""
+        for argv in (
+            [slug(42), "--sub_issues", "19", "--blocked_by"],
+            [slug(42), "--bby", "--no-rel", "17"],
+        ):
+            with self.subTest(argv=argv):
+                err = refused_by(self, gil.main, FakeApi(two_issues()), argv)
+                self.assertIn("given no values in a call that writes", err)
+
+    def test_each_relation_reads_only_its_own_endpoint(self):
+        for relation in gil.RELATIONS:
+            with self.subTest(relation=relation.name):
+                fake = FakeApi(two_issues())
+                code, out, err = run([slug(42), f"--{relation.name}"], fake)
+                self.assertEqual(code, 0, err)
+                reads = [c[1].split("?")[0] for c in fake.calls if c[0] == "GET"]
+                self.assertEqual(
+                    reads,
+                    [
+                        f"/repos/{OWNER}/{REPO}/issues/42",
+                        f"/repos/{OWNER}/{REPO}/issues/42/{relation.read_path}",
+                    ],
+                )
+                self.assertIn(f"  {relation.name}: none", out)
+                self.assertFalse([c for c in fake.calls if c[0] != "GET"])
+
+    def test_a_read_says_that_nothing_was_written(self):
+        """A write whose values the shell dropped (`--sub #2`) reads instead."""
+        for argv in ([slug(42)], [slug(42), "--sub"], [slug(42), "--bby", "--json"]):
+            with self.subTest(argv=argv):
+                code, _, err = run(argv, FakeApi(two_issues()))
+                self.assertEqual(code, 0, err)
+                self.assertIn("Nothing was written", err)
+
+    def test_a_write_does_not_say_that_nothing_was_written(self):
+        code, _, err = run([slug(42), "--bby", "17"], FakeApi(two_issues()))
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("Nothing was written", err)
+
+    def test_json_reads_only_the_relations_named(self):
+        fake = FakeApi(two_issues(), links={("dependency", OWNER, REPO, 42): {1700}})
+        code, out, err = run([slug(42), "--bby", "--rel", "--json"], fake)
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertEqual(list(payload), ["issue", "title", "blocked_by", "relates_to"])
+        self.assertEqual([i["number"] for i in payload["blocked_by"]], [17])
+
+    def test_each_relation_adds_and_removes_through_its_endpoint(self):
+        """`--blocking` and `--parent` write #17's collection, with #42 as operand."""
+        base = f"/repos/{OWNER}/{REPO}/issues"
+        cases = [
+            (
+                "--blocked_by",
+                ("POST", f"{base}/42/dependencies/blocked_by", {"issue_id": 1700}),
+                ("DELETE", f"{base}/42/dependencies/blocked_by/1700", None),
+            ),
+            (
+                "--blocking",
+                ("POST", f"{base}/17/dependencies/blocked_by", {"issue_id": 4200}),
+                ("DELETE", f"{base}/17/dependencies/blocked_by/4200", None),
+            ),
+            (
+                "--sub_issues",
+                ("POST", f"{base}/42/sub_issues", {"sub_issue_id": 1700}),
+                ("DELETE", f"{base}/42/sub_issue", {"sub_issue_id": 1700}),
+            ),
+            (
+                "--parent",
+                ("POST", f"{base}/17/sub_issues", {"sub_issue_id": 4200}),
+                ("DELETE", f"{base}/17/sub_issue", {"sub_issue_id": 4200}),
+            ),
+            (
+                "--relates_to",
+                ("POST", f"{base}/42/relates_to", {"issue_id": 1700}),
+                ("DELETE", f"{base}/42/relates_to/1700", None),
+            ),
+        ]
+        for flag, post, delete in cases:
+            with self.subTest(flag=flag):
+                fake = FakeApi(two_issues())
+                code, out, err = run([slug(42), flag, "17"], fake)
+                self.assertEqual(code, 0, err)
+                code, out, err = run([slug(42), "--no-" + flag[2:], "17"], fake)
+                self.assertEqual(code, 0, err)
+                self.assertIn("Unlinked:", out)
+                writes = [c for c in fake.calls if c[0] in ("POST", "DELETE")]
+                self.assertEqual(writes, [post, delete])
+
+    def test_dry_run_writes_nothing_for_any_relation(self):
+        for flag in ("--blocked_by", "--blocking", "--sub_issues", "--parent", "--relates_to"):
+            with self.subTest(flag=flag):
+                fake = FakeApi(two_issues())
+                code, out, err = run([slug(42), flag, "17", "--dry-run"], fake)
+                self.assertEqual(code, 0, err)
+                self.assertIn("Would link:", out)
+                self.assertFalse([c for c in fake.calls if c[0] in ("POST", "DELETE")])
+
+    def test_a_bare_other_issue_is_in_the_subjects_repository(self):
+        """`octo/other#5 --blocked_by 7` links octo/other#7, wherever it runs."""
+        issues = {
+            ("octo", "other", 5): issue_payload(5, id_=500),
+            ("octo", "other", 7): issue_payload(7, id_=700),
         }
-        self.assertEqual(third_party, set())
+        fake = FakeApi(issues)
+        code, out, err = run(["octo/other#5", "--blocked_by", "7"], fake)
+        self.assertEqual(code, 0, err)
+        self.assertIn(
+            ("POST", "/repos/octo/other/issues/5/dependencies/blocked_by", {"issue_id": 700}),
+            fake.calls,
+        )
+        self.assertIn("Linked: octo/other#5 is blocked by octo/other#7.", out)
+
+    def test_a_bare_issue_resolves_against_the_origin_remote(self):
+        with patch.object(rest, "origin_repo", return_value=(OWNER, REPO)):
+            for bare in ("42", "#42"):
+                with self.subTest(bare=bare):
+                    fake = FakeApi(two_issues())
+                    code, out, err = run([bare, "--blocked_by", "17"], fake)
+                    self.assertEqual(code, 0, err)
+                    self.assertIn(f"Linked: {slug(42)} is blocked by {slug(17)}.", out)
+
+    def test_a_bare_issue_with_no_origin_is_refused_before_any_call(self):
+        def no_origin(cwd=None):
+            raise ValueError("the current directory is not in a git repository with an origin")
+
+        fake = FakeApi(two_issues())
+        with patch.object(rest, "origin_repo", no_origin):
+            code, _, err = run(["42", "--blocked_by", "17"], fake)
+        self.assertEqual(code, 1)
+        self.assertIn("owner/repo#N", err)
+        self.assertEqual(fake.calls, [])
+
+    def test_a_comment_url_is_refused_as_an_issue(self):
+        url = f"https://github.com/{OWNER}/{REPO}/issues/42#issuecomment-5"
+        for argv in ([url], [slug(42), "--bby", url]):
+            with self.subTest(argv=argv):
+                fake = FakeApi(two_issues())
+                code, _, err = run(argv, fake)
+                self.assertEqual(code, 1)
+                self.assertIn("comment", err)
+                self.assertFalse([c for c in fake.calls if c[0] == "POST"])
 
 
 if __name__ == "__main__":

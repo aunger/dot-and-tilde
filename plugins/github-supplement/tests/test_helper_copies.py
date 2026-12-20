@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """dot-and-tilde's copies of the shared GitHub helpers are the same code.
 
-bin/link_gh_issues.py and scripts/verify_github_write.py each carry their own
-github_headers(), _after_https_scheme() and https_request(), and the
-orchestrate plugin's scripts/ci_monitor/ci_monitor.py carries a third
-_after_https_scheme(), so that each stays a single file with nothing to import
-from outside its plugin. This test fails when any two copies stop being the
-same code, so a change to one, a fix to the https-only check above all, reaches
-the others. It reaches into orchestrate because both plugins live in this
-repository and its CI runs every plugin's tests.
+bin/_gh_rest.py, the module the helpers on PATH import, and
+scripts/verify_github_write.py each carry their own github_headers(),
+_after_https_scheme() and https_request(), and the orchestrate plugin's
+scripts/ci_monitor/ci_monitor.py carries a third _after_https_scheme(), so
+that nothing imports from outside its plugin. This test fails when any two
+copies stop being the same code, so a change to one, a fix to the https-only
+check above all, reaches the others. It reaches into orchestrate because both
+plugins live in this repository and its CI runs every plugin's tests.
 
 Docstrings are left out of the comparison: each copy's may say where it came
 from. The helpers are copies of aunger/vcs-automation's shared/, which this
@@ -16,10 +16,10 @@ test does not reach; vcs-automation's shared/test_plugin_copies.py compares
 them, and the byline pattern BYLINE_RE in verify_github_write.py, with its own
 at a commit of this repository it pins.
 
-The two scripts also share session_proxy_present(), refused_by_session_proxy()
-and session_refusal(), which decide and word what a Claude Code session's proxy
-changes about a refused call. Those are this plugin's own, with no copy in
-vcs-automation, and this test compares them too.
+The module and the hook script also share session_proxy_present(),
+refused_by_session_proxy() and session_refusal(), which decide and word what a
+Claude Code session's proxy changes about a refused call. Those are this
+plugin's own, with no copy in vcs-automation, and this test compares them too.
 """
 
 import ast
@@ -27,19 +27,19 @@ import os
 import unittest
 
 PLUGIN_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-LINK = os.path.join(PLUGIN_ROOT, "bin", "link_gh_issues.py")
+REST = os.path.join(PLUGIN_ROOT, "bin", "_gh_rest.py")
 VERIFY = os.path.join(PLUGIN_ROOT, "scripts", "verify_github_write.py")
 CI_MONITOR = os.path.join(
     PLUGIN_ROOT, "..", "orchestrate", "scripts", "ci_monitor", "ci_monitor.py"
 )
 # function name -> the files that carry a copy of it
 COPIES = {
-    "github_headers": (LINK, VERIFY),
-    "_after_https_scheme": (LINK, VERIFY, CI_MONITOR),
-    "https_request": (LINK, VERIFY),
-    "session_proxy_present": (LINK, VERIFY),
-    "refused_by_session_proxy": (LINK, VERIFY),
-    "session_refusal": (LINK, VERIFY),
+    "github_headers": (REST, VERIFY),
+    "_after_https_scheme": (REST, VERIFY, CI_MONITOR),
+    "https_request": (REST, VERIFY),
+    "session_proxy_present": (REST, VERIFY),
+    "refused_by_session_proxy": (REST, VERIFY),
+    "session_refusal": (REST, VERIFY),
 }
 
 
@@ -70,7 +70,7 @@ class TestHelperCopies(unittest.TestCase):
                     self.assertEqual(
                         function_without_docstring(other, name),
                         function_without_docstring(first, name),
-                        "%s in %s differs from bin/link_gh_issues.py's"
+                        "%s in %s differs from bin/_gh_rest.py's"
                         % (name, os.path.relpath(other, PLUGIN_ROOT)),
                     )
 

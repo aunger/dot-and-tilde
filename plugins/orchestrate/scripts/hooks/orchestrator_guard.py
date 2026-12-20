@@ -77,7 +77,7 @@ PLUGIN_SCRIPTS = frozenset(
 # Claude Code adds each plugin's bin/ to the Bash tool's PATH but not to a hook
 # process's PATH, so the guard cannot resolve these the way the Bash tool will;
 # it allows the exact names, with no path and no interpreter in front of them.
-BARE_COMMANDS = frozenset({"update_gh_labels.sh"})
+BARE_COMMANDS = frozenset({"gh_label.py"})
 INTERPRETERS = frozenset({"python3", "python", "bash", "sh"})
 GIT_SUBCOMMANDS = frozenset({"branch", "fetch", "status", "rev-parse", "ls-remote"})
 # `git branch` may create a branch or list them, but not delete, move, copy or force.
@@ -91,7 +91,7 @@ BASH_ALLOWED_FORMS = (
     "date [-u] [+FORMAT]",
     "sleep SECONDS",
     "git {branch,fetch,status,rev-parse,ls-remote} ... (git branch creates or lists only)",
-    "update_gh_labels.sh ... (from the github-supplement plugin, by bare name)",
+    "gh_label.py ... (from the github-supplement plugin, by bare name)",
     "python3 <plugin root>/scripts/ci_monitor/ci_monitor.py ...",
     "python3 <plugin root>/scripts/check_config.py ...",
     "python3 <plugin root>/scripts/dispatch_cost.py ...",

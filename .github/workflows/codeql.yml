@@ -3,7 +3,7 @@ name: CodeQL
 # Scans the Python scripts and tests and the GitHub Actions workflows for
 # security problems, and uploads the results to code scanning. CodeQL has no
 # shell extractor, so the shell scripts under plugins/github-supplement (its
-# hooks, bin helpers and tests) are not analyzed here.
+# hooks and shell tests) are not analyzed here.
 
 on:
   push:

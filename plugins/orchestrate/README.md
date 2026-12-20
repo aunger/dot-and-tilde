@@ -24,7 +24,7 @@ That split is what lets the plugin move to other projects, or out of this one, w
 
 Every script is standard-library Python or plain bash, with its tests in a `test_*` file beside it.
 
-The GitHub REST helpers the cycle calls, `update_gh_labels.sh`, `link_gh_issues.py` and `delete_gh_comment.sh`, belong to the github-supplement plugin, which this plugin declares as a dependency.
+The GitHub REST helpers the cycle calls, `gh_label.py`, `gh_issue_link.py` and `gh_comment.py`, belong to the github-supplement plugin, which this plugin declares as a dependency.
 Claude Code puts that plugin's `bin/` on the Bash tool's `PATH`, so the cycle runs them by bare name.
 
 ## Progressive revelation
@@ -128,7 +128,7 @@ A model or effort the user names at launch wins over the label; with neither a c
 Neither is checked against the other; Claude's [effort documentation](https://platform.claude.com/docs/en/build-with-claude/effort) says which levels each model supports.
 Each of the four prefixes is a mutually exclusive group (the merge gate's `exclusive-prefixes`, below), so a work item carries at most one label of each.
 
-Transitions are applied with github-supplement's `update_gh_labels.sh`, never with a tool that replaces the whole label set.
+Transitions are applied with github-supplement's `gh_label.py`, never with a tool that replaces the whole label set.
 
 ### The merge gate
 
