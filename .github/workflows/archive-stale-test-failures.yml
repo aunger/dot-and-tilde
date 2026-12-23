@@ -23,4 +23,4 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Archive stale test-failure issues
-        uses: aunger/vcs-automation/archive-stale-test-failures@5dfcd55a34be17299c7fcadedd207191eb98132c # v1.4.0
+        uses: aunger/vcs-automation/archive-stale-test-failures@3c1b2493cf69d643ad2d4eeddfe6ee4b97cad3db # v1.5.0
