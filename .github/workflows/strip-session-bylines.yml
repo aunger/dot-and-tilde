@@ -47,7 +47,7 @@ jobs:
     if: github.actor != 'github-actions[bot]'
     steps:
       - name: Strip session-URL bylines
-        uses: aunger/vcs-automation/strip-session-bylines@5dfcd55a34be17299c7fcadedd207191eb98132c # v1.4.0
+        uses: aunger/vcs-automation/strip-session-bylines@3c1b2493cf69d643ad2d4eeddfe6ee4b97cad3db # v1.5.0
         with:
           # Empty except on a workflow_dispatch run.
           number: ${{ inputs.number }}

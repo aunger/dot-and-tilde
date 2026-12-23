@@ -43,7 +43,7 @@ jobs:
           python-version: '3.x'
       - name: Run the shell and Python tests
         # Pinned to the commit of an aunger/vcs-automation release tag.
-        uses: aunger/vcs-automation/run-python-tests@5dfcd55a34be17299c7fcadedd207191eb98132c # v1.4.0
+        uses: aunger/vcs-automation/run-python-tests@3c1b2493cf69d643ad2d4eeddfe6ee4b97cad3db # v1.5.0
         with:
           paths: |
             plugins
@@ -63,4 +63,4 @@ jobs:
       - name: Check the workflows' checkouts
         # Fails when a job a pull request can trigger, holding a write scope,
         # checks out pull request code.
-        uses: aunger/vcs-automation/privileged-checkout-guard@5dfcd55a34be17299c7fcadedd207191eb98132c # v1.4.0
+        uses: aunger/vcs-automation/privileged-checkout-guard@3c1b2493cf69d643ad2d4eeddfe6ee4b97cad3db # v1.5.0

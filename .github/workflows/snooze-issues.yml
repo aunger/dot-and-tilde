@@ -21,4 +21,4 @@ permissions:
 
 jobs:
   snooze:
-    uses: aunger/vcs-automation/.github/workflows/reusable-snooze-issues.yml@f7de6813b8281c691b911429b4cdd5e4a1e429fe # claude/amazing-tesla-yt02a1
+    uses: aunger/vcs-automation/.github/workflows/reusable-snooze-issues.yml@3c1b2493cf69d643ad2d4eeddfe6ee4b97cad3db # v1.5.0
