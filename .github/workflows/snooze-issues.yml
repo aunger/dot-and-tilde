@@ -1,24 +1,36 @@
 name: Snooze issues
 
 # When a snooze label is added to an open issue, closes it as not planned, so
-# it stops reading as open work. wake-snoozed-issues.yml reopens it once the
-# label's days have passed.
+# it stops reading as open work. Daily, or when run by hand, reopens each issue
+# whose snooze label's days have passed, removes that label and the orchestrate
+# protocol's six labels, so a woken issue lands back in triage rather than
+# resuming mid-cycle, and comments that the snooze has run out. The label
+# decides, not the issue's state: a closed issue is reopened whatever its close
+# reason, and one reopened by hand is stripped and commented on, even mid-cycle.
+# Remove the snooze label from an issue that should not wake.
 #
-# The job and its default snooze ladder are in vcs-automation's reusable
-# workflow, at the commit the `uses:` line pins. The ladder must be one of
+# Both jobs, `sleep` and `wake`, and their default label tables are in
+# vcs-automation's reusable workflow, at the commit the `uses:` line pins; the
+# event picks the job. The snooze ladder must be one of
 # administrative-merge-holds.yml's exclusive sets, so an issue carries at most
 # one rung; tests/test_workflow_tables.py keeps a copy to check that.
 #
 # Issues only: closing a pull request abandons work, which is not what a
 # snooze means.
+#
+# The cron is offset from archive-stale-test-failures.yml's, so the two daily
+# issue-label jobs do not start at the same minute.
 
 on:
   issues:
     types: [labeled]
+  schedule:
+    - cron: '7 5 * * *'   # daily at 05:07 UTC
+  workflow_dispatch:
 
 permissions:
   issues: write
 
 jobs:
-  snooze:
-    uses: aunger/vcs-automation/.github/workflows/reusable-snooze-issues.yml@3c1b2493cf69d643ad2d4eeddfe6ee4b97cad3db # v1.5.0
+  snooze-issue:
+    uses: aunger/vcs-automation/.github/workflows/reusable-snooze-issue.yml@9dd3c7433d39d6246061035745a47e4706f4ac0b # v1.6.0

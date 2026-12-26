@@ -26,9 +26,8 @@ name: Administrative merge holds
 # the Author and Reviewer round), and one set would let `verified` remove
 # `changes requested` and open the gate.
 #
-# The tables are shared: propagate-issue-labels.yml and
-# reconcile-issue-labels.yml take the same sets and prefixes, and
-# tests/test_workflow_tables.py fails when the copies differ.
+# The tables are shared: propagate-issue-labels.yml takes the same sets and
+# prefixes, and tests/test_workflow_tables.py fails when the copies differ.
 #
 # `closed` is a trigger because closing a pull request can be what unblocks a
 # sibling at the same commit; the docstring of the action's
@@ -56,7 +55,7 @@ jobs:
       - name: Enforce mutually exclusive label sets
         id: enforce
         if: github.event.action == 'labeled'
-        uses: aunger/vcs-automation/enforce-mutually-exclusive-labels@3c1b2493cf69d643ad2d4eeddfe6ee4b97cad3db # v1.5.0
+        uses: aunger/vcs-automation/enforce-mutually-exclusive-labels@9dd3c7433d39d6246061035745a47e4706f4ac0b # v1.6.0
         with:
           exclusive-sets: |
             [
@@ -71,7 +70,7 @@ jobs:
 
       - name: Red to hold merge, not a failure
         if: github.event_name == 'pull_request'
-        uses: aunger/vcs-automation/check-blocking-labels@3c1b2493cf69d643ad2d4eeddfe6ee4b97cad3db # v1.5.0
+        uses: aunger/vcs-automation/check-blocking-labels@9dd3c7433d39d6246061035745a47e4706f4ac0b # v1.6.0
         with:
           blocking-labels: |
             ["orchestrating", "verification needed", "changes requested", "changes done"]

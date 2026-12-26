@@ -9,7 +9,7 @@ name: Label PR by changed files
 # "plugin: ..." labels are any-file rules: applied when any changed file
 # is under that plugin's directory, and removed when none is. That is why
 # label-by-title.yml skips them on pull requests and propagate-issue-labels.yml
-# and reconcile-issue-labels.yml never copy them;
+# never copies them;
 # tests/test_workflow_tables.py checks that the tables agree, and that every
 # plugin in .claude-plugin/marketplace.json has its rule here.
 #
@@ -38,7 +38,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Apply labels matching the changed files
-        uses: aunger/vcs-automation/label-by-files@3c1b2493cf69d643ad2d4eeddfe6ee4b97cad3db # v1.5.0
+        uses: aunger/vcs-automation/label-by-files@9dd3c7433d39d6246061035745a47e4706f4ac0b # v1.6.0
         with:
           rules: |
             {
