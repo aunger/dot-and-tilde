@@ -40,7 +40,7 @@ jobs:
     if: github.event.action == 'opened' || github.event.changes.title
     steps:
       - name: Apply labels matching the title
-        uses: aunger/vcs-automation/label-by-title@3c1b2493cf69d643ad2d4eeddfe6ee4b97cad3db # v1.5.0
+        uses: aunger/vcs-automation/label-by-title@9dd3c7433d39d6246061035745a47e4706f4ac0b # v1.6.0
         with:
           rules: |
             {

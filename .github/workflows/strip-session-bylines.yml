@@ -1,10 +1,9 @@
 name: Strip Claude session-URL bylines
 
 # Removes Claude session-URL bylines (https://claude.ai/code/session_...) from
-# issues, pull requests, comments and reviews as they are written, through
-# vcs-automation's strip-session-bylines action. Run by hand with a number,
-# it cleans that whole issue or pull request instead: its description and
-# every comment and review.
+# issues, pull requests, comments and reviews as they are written. Run by hand
+# with a number, it cleans that whole issue or pull request instead: its
+# description and every comment and review.
 #
 # The other half of the same policy is the `attribution` block of
 # .claude/settings.json, which tells Claude Code to add no attribution or
@@ -12,12 +11,10 @@ name: Strip Claude session-URL bylines
 # only contributors who use Claude Code in a checkout of this repository; this
 # workflow catches what still gets through.
 #
-# The actor guard keeps the action's own edits from running it again; an edit
-# made with GITHUB_TOKEN starts no run anyway.
-#
-# No checkout: the action runs its own copy of the script, at the commit the
-# `uses:` line pins. On pull request and review events this file itself
-# comes from the pull request's merge ref, so that is no boundary there.
+# The job is in vcs-automation's reusable workflow, at the commit the `uses:`
+# line pins. On pull request and review events this file itself comes from the
+# pull request's merge ref, so that is no boundary there. The job's own edits do
+# not run it again, since an edit made with GITHUB_TOKEN starts no run.
 
 on:
   issues:
@@ -42,12 +39,8 @@ permissions:
   pull-requests: write
 
 jobs:
-  strip-bylines:
-    runs-on: ubuntu-latest
-    if: github.actor != 'github-actions[bot]'
-    steps:
-      - name: Strip session-URL bylines
-        uses: aunger/vcs-automation/strip-session-bylines@3c1b2493cf69d643ad2d4eeddfe6ee4b97cad3db # v1.5.0
-        with:
-          # Empty except on a workflow_dispatch run.
-          number: ${{ inputs.number }}
+  session-byline:
+    uses: aunger/vcs-automation/.github/workflows/reusable-session-byline-strip.yml@9dd3c7433d39d6246061035745a47e4706f4ac0b # v1.6.0
+    with:
+      # Empty except on a workflow_dispatch run.
+      number: ${{ github.event.inputs.number }}
