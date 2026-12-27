@@ -4,7 +4,7 @@ Skills for working well in a shared repository, written for any project.
 
 | Skill | Use it when |
 | --- | --- |
-| [`code-edit`](skills/code-edit/SKILL.md) | Editing code: simple changes, commits split by concern, third-party pins, tests, and re-checking prose before finishing. |
+| [`code-edit`](skills/code-edit/SKILL.md) | Editing code: simple changes, commits split by concern, the user's identity on them, third-party pins, tests, and re-checking prose before finishing. |
 | [`pr-creation`](skills/pr-creation/SKILL.md) | Deciding whether to open a pull request, and writing its title and description. |
 | [`writing`](skills/writing/SKILL.md) | Writing an issue description or a comment. |
 

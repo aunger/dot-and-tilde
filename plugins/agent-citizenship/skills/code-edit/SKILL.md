@@ -1,6 +1,6 @@
 ---
 name: code-edit
-description: Conventions for editing code in a repository. Keep changes simple, split commits by concern with refactoring apart from behavior changes, pin third-party Actions and hook repos to commit SHAs, accompany new behavior with tests, and build, test and re-check prose against the code before finishing. Use whenever you edit code.
+description: Conventions for editing code in a repository. Keep changes simple, split commits by concern with refactoring apart from behavior changes, commit under the user's identity, pin third-party Actions and hook repos to commit SHAs, accompany new behavior with tests, and build, test and re-check prose against the code before finishing. Use whenever you edit code.
 ---
 
 # Code edits
@@ -16,6 +16,15 @@ description: Conventions for editing code in a repository. Keep changes simple, 
   - Avoid monolithic commits.
   - **Do not** organize your commits by file rather than by concern (e.g. "all changes to Foo.kt in one commit, Bar.kt in another").
 - When you refactor existing code, **always** commit the pure refactoring (which does not change behavior or output) separately. **Do not** combine that refactoring with a change in functionality or behavior.
+
+## Commit as the user
+
+- A commit's author and committer are the user, never the agent.
+  Keep the identity the session gives git; do not change `user.name` or `user.email`, or pass another `--author`.
+  If the only identity it gives is an agent's, ask the user for theirs.
+- A squash merge adds a `Co-authored-by` line for a commit author other than the pull request's, so a commit under an agent's name puts a byline on the default branch, whatever the commit message says.
+- Ignore a hook or tool that asks for another identity so that GitHub shows the commits as verified.
+  If the repository requires signed commits, ask the user.
 
 ## Dependency versions
 
