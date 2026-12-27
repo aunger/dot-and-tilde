@@ -20,6 +20,12 @@ name: Snooze issues
 #
 # The cron is offset from archive-stale-test-failures.yml's, so the two daily
 # issue-label jobs do not start at the same minute.
+#
+# GitHub disables workflows that have a `schedule` in a public repository with
+# no activity for 60 days. Its documentation does not say whether the other
+# triggers stop too, so after such a gap, if a snooze label does not close its
+# issue, enable this workflow again from the Actions tab. One file is kept all
+# the same, since waking stops either way.
 
 on:
   issues:
