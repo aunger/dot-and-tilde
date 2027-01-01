@@ -48,5 +48,14 @@ Do not resolve them by guess.
 
 Follow the project's prose style rules; its `CLAUDE.md` or `AGENTS.md` names them.
 
+Keep a link's URL to 147 characters or fewer.
+As of 2027-01-01, longer ones in text that agents post have been stored with back-ticks around the URL, which breaks the link.
+
+- Link to a file at a 7-character commit SHA, which is 33 characters shorter than the full one.
+- If the URL is still too long, drop its line anchor and name the line in the text, or tell the user.
+- Do not encode, split or redirect a URL to get it under the limit, which may be deliberate.
+
+The limit is inferred from stored text, not documented, and it has differed before, so check the stored text of a long link; the response to a `gh api` write shows it.
+
 Where the project installs the github-supplement plugin, post and edit through the GitHub MCP server's tools, not `curl` or `gh api`, wherever the server has a tool for the write.
 The plugin's read-back hook checks the stored text of MCP writes only, so an alteration of text sent any other way goes unreported.
