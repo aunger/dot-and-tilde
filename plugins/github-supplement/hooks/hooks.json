@@ -10,7 +10,8 @@
           },
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/session-start-origin-head.sh\""
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/session-start-origin-head.sh\"",
+            "timeout": 30
           }
         ]
       }

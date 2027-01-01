@@ -13,7 +13,11 @@
 #       reached
 #   (e) Works in $CLAUDE_PROJECT_DIR, not the hook input's cwd
 #   (f) Works in the input's cwd when $CLAUDE_PROJECT_DIR is not set
-#   (g) hooks/hooks.json registers the hook under SessionStart
+#   (g) Prints one warning line when the remote never answers, without waiting
+#       for it
+#   (h) Sets origin/HEAD where there is no "timeout" command, as on stock macOS
+#   (i) hooks/hooks.json registers the hook under SessionStart, with a limit
+#       longer than the hook's own, so that the hook gets to print its warning
 #
 # Every run of the hook must exit 0.
 #
@@ -123,12 +127,50 @@ run_hook "$CHECKOUT"
 expect_silent "(f) sets it in the input's cwd when \$CLAUDE_PROJECT_DIR is not set" \
     "$CHECKOUT" refs/remotes/origin/trunk
 
-# (g) wiring
-if jq -e '.hooks.SessionStart[].hooks[] | select(.command | contains("scripts/session-start-origin-head.sh"))' \
-    "$HOOKS_JSON" > /dev/null 2>&1; then
-    pass "(g) hooks.json registers the hook under SessionStart"
+# (g) a remote that never answers: git's ext transport talks to a "sleep".  The
+# "timeout" here runs the real one with 1 second in place of the hook's limit,
+# which it records for (i).  The hook's output ends only when every process git
+# started has exited, so a quick finish means that none was left running.
+make_checkout stalled
+git -C "$CHECKOUT" config protocol.ext.allow always
+git -C "$CHECKOUT" remote set-url origin "ext::sleep 60"
+mkdir "$TMP_DIR/short"
+cat > "$TMP_DIR/short/timeout" << EOF
+#!/usr/bin/env bash
+echo "\$1" > "$TMP_DIR/limit"
+shift
+exec "$(command -v timeout)" 1 "\$@"
+EOF
+chmod +x "$TMP_DIR/short/timeout"
+SECONDS=0
+run_hook "$CHECKOUT" CLAUDE_PROJECT_DIR="$CHECKOUT" PATH="$TMP_DIR/short:$PATH"
+LIMIT="$(cat "$TMP_DIR/limit" 2> /dev/null)"
+if [[ $EXIT_CODE -eq 0 && $SECONDS -lt 20 \
+    && "$OUTPUT" == "[session-start] warning: "*"$CHECKOUT: no answer from the remote in $LIMIT seconds" ]]; then
+    pass "(g) prints one warning line when the remote never answers, without waiting for it"
 else
-    fail "(g) hooks.json registers the hook under SessionStart"
+    fail "(g) expected one warning line and exit 0, got exit $EXIT_CODE after $SECONDS s with '$OUTPUT'"
+fi
+
+# (h) no timeout command
+make_checkout no-timeout
+mkdir "$TMP_DIR/bin"
+for tool in bash cat dirname git jq; do
+    ln -s "$(command -v "$tool")" "$TMP_DIR/bin/$tool"
+done
+run_hook "$CHECKOUT" CLAUDE_PROJECT_DIR="$CHECKOUT" PATH="$TMP_DIR/bin"
+expect_silent "(h) sets origin/HEAD where there is no timeout command" \
+    "$CHECKOUT" refs/remotes/origin/trunk
+
+# (i) wiring
+if jq -e --argjson limit "${LIMIT:-null}" \
+    '.hooks.SessionStart[].hooks[]
+     | select(.command | contains("scripts/session-start-origin-head.sh"))
+     | $limit != null and .timeout > $limit' \
+    "$HOOKS_JSON" > /dev/null 2>&1; then
+    pass "(i) hooks.json registers the hook under SessionStart, with a longer limit"
+else
+    fail "(i) hooks.json registers the hook under SessionStart, with a longer limit"
 fi
 
 # Summary--------------------------------------------------------------------
