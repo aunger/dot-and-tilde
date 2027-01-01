@@ -610,7 +610,7 @@ def pr_958_reason_one(owner_repo_link=markdown_link) -> str:
     exactly two carry a label shaped like an owner/repo pair.  Storage inserted
     a back-tick run around those two and stored the other four byte for byte.
     That split is what issue #962 records, and an owner/repo-shaped label is
-    the one trigger this module's fourth behavior is characterized on.
+    the trigger this module's fourth behavior was first characterized on.
 
     *owner_repo_link* renders the two owner/repo-labelled links, so passing a
     renderer that adds the run builds the stored side against the sent side's
@@ -734,6 +734,19 @@ class TestDiff(unittest.TestCase):
             for region in regions:
                 self.assertEqual((region.sent, region.stored), ("", run))
                 self.assertEqual(region.classification, "back-tick insertion")
+
+    def test_backticks_inserted_around_a_long_url_are_classified_the_same_way(self):
+        # The shape stored in issue #1182: a run opens before the URL and closes
+        # after the parenthesis that ends the link, and the label is untouched.
+        url = f"https://github.com/o/r/blob/{'0123456789' * 4}/{'d/' * 45}f.py#L1"
+        self.assertGreater(len(url), 147)
+        sent = f"asserts it at {markdown_link('line 588', url)} and below"
+        stored = f"asserts it at [line 588](``{url})`` and below"
+        regions, _ = vgw.diff_regions(sent, stored)
+        self.assertEqual(
+            [(region.sent, region.stored, region.classification) for region in regions],
+            [("", "``", "back-tick insertion")] * 2,
+        )
 
     def test_the_multi_link_pr_958_body_gives_one_region_per_inserted_run(self):
         # The case above is one link in a short string.  PR #958's body is four
@@ -956,6 +969,24 @@ class TestAdvice(unittest.TestCase):
         self.assertIn("keep the link", advice)
         self.assertIn("do not fall back to plain text", advice)
         self.assertNotIn("what did work", advice)
+
+    def test_the_backtick_advice_gives_a_remedy_for_each_trigger(self):
+        # The class cannot tell a run around a label from one around a URL, so
+        # its advice has to serve both.  Advice that named only the label would
+        # send an agent whose long URL broke to edit a label stored intact.
+        advice = vgw.ADVICE["back-tick insertion"].lower()
+        self.assertIn("148 characters", advice)
+        self.assertIn("shorten a commit sha", advice)
+        self.assertIn("drop the line anchor", advice)
+        self.assertIn("shaped like an owner/repo pair", advice)
+        self.assertIn("move the label", advice)
+
+    def test_the_backtick_advice_does_not_send_an_agent_around_the_length_limit(self):
+        # What imposes the limit is unknown and it may be deliberate, so the
+        # advice stops at a shorter plain link or a word to the user.
+        advice = vgw.ADVICE["back-tick insertion"].lower()
+        self.assertIn("do not encode, split or redirect", advice)
+        self.assertIn("tell the user", advice)
 
     def test_every_classification_has_advice(self):
         # build_report indexes ADVICE by classification name, so a behavior
