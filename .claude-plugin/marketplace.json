@@ -5,8 +5,7 @@
   "plugins": [
     {
       "name": "orchestrate",
-      "source": "./plugins/orchestrate",
-      "description": "A multi-agent development cycle for GitHub issues, started with /orchestrate."
+      "source": "./plugins/orchestrate"
     },
     {
       "name": "github-supplement",
@@ -14,13 +13,11 @@
     },
     {
       "name": "bag-o-agents",
-      "source": "./plugins/bag-o-agents",
-      "description": "General-purpose sub-agents, starting with deep-planner."
+      "source": "./plugins/bag-o-agents"
     },
     {
       "name": "agent-citizenship",
-      "source": "./plugins/agent-citizenship",
-      "description": "Skills for editing code, opening a pull request, and writing issue descriptions and comments."
+      "source": "./plugins/agent-citizenship"
     }
   ]
 }
