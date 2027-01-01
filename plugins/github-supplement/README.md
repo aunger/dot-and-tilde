@@ -43,7 +43,7 @@ A project that installs the plugin needs no copy of these findings in its own fi
 
 ## Hooks
 
-`hooks/hooks.json` registers one script for `SessionStart` and `SubagentStart`, one for `SessionStart` alone, and three `PostToolUse` hooks, active in every session where the plugin is enabled:
+`hooks/hooks.json` registers the following hooks, active in every session where the plugin is enabled:
 
 | Event and matcher | Script | What it does |
 | --- | --- | --- |
