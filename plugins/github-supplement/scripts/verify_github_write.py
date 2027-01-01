@@ -6,9 +6,10 @@ nothing reports the difference (issue #909).  Four alteration behaviors are
 known and no two share a profile: middle dots injected into at-sign mentions,
 angle-bracket constructs removed, an attribution footer appended that was never
 sent, and back-ticks inserted where a Markdown link's label is shaped like an
-owner/repo pair (issue #962).  The construct separates all four, and the write
-path separates some; direction separates only the first three, since the fourth
-adds as the footer does.  No pattern rule generalizes across them.
+owner/repo pair (issue #962) or its URL is long.  The construct separates all
+four, and the write path separates some; direction separates only the first
+three, since the fourth adds as the footer does.  No pattern rule generalizes
+across them.
 
 A comparison of sent text against stored text is indifferent to all four.  It
 needs no prediction about which path alters what, and it catches a fifth
@@ -927,16 +928,24 @@ ADVICE = {
         "Storage inserted back-ticks you did not send. Back-ticks are markup, so what the "
         "stored object renders as is not what you wrote: read it rather than assuming "
         "which way it broke, because the same insertion can leave a link working with a "
-        "code-styled label or replace it with its own source. The one trigger "
-        "characterized so far is a Markdown link whose label is shaped like an owner/repo "
-        "pair. On PR #958 two such links came back with back-ticks inserted while the four "
+        "code-styled label or replace it with its own source. Two triggers have been "
+        "seen. One is a long URL: as of 2027-01-01, links of 148 characters and more sent "
+        "through gh api have been stored with back-ticks around the URL, which breaks the "
+        "link, and shorter ones have not. That limit is inferred, not documented, and "
+        "whether the MCP path has it is not known. Shorten a commit SHA in the URL to 7 "
+        "characters; if that is not enough, drop the line anchor and name the line in the "
+        "text, or tell the user. Do not encode, split or redirect the URL to get it under "
+        "the limit, which may be deliberate. The other trigger is a Markdown link whose "
+        "label is shaped like an owner/repo pair. On PR #958 two such links came back with "
+        "back-ticks inserted while the four "
         "links in the same body whose labels held no slash stored intact, on the REST path "
         "and on the MCP path alike, so changing write path will not avoid it. Whether a "
         "retry fares better is not known: this behavior has never been probed for "
         "constancy, and every post that carried the construct on #958 was altered. Keep "
         "the link. A citation that no longer resolves is a worse artifact than one whose "
         "label renders oddly, so do not fall back to plain text: edit the stored object, "
-        "keep the target, and move the label out of the shape that triggers this."
+        "keep the target, and if it was the label that triggered this, move the label out "
+        "of that shape."
     ),
     "other": (
         "The stored text differs from what was sent in a way this checker has not seen "
