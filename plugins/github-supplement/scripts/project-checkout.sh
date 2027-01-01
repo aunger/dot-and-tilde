@@ -7,10 +7,10 @@
 # is inside a git work tree.  The project directory comes first because the cwd
 # can be in another repository (a submodule, or a checkout the session cd'd
 # into), and a worktree shares its refs with the project's checkout, so using the
-# project's loses nothing.  "Inside a work tree" means rev-parse printed "true":
-# in a .git directory or a bare repository it prints "false" and still exits 0.
-# The script's own path is no guide, because it lives in the plugin, not in the
-# project.
+# project's checkout loses nothing.  "Inside a work tree" means rev-parse printed
+# "true": in a .git directory or a bare repository it prints "false" and still
+# exits 0.  The script's own path is no guide, because it lives in the plugin,
+# not in the project.
 project_checkout() {
     local input cwd candidate
     input="$(cat)"
