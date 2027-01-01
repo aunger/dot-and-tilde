@@ -1,5 +1,5 @@
 {
-  "description": "Give the session's agent and each sub-agent the scratchpad rule, fetch after each sub-agent returns, read back every GitHub MCP write and report any alteration, and warn a worktree agent that strays outside its scratchpad subdirectory.",
+  "description": "Give the session's agent and each sub-agent the scratchpad rule, set origin/HEAD at session start where it is unset, fetch after each sub-agent returns, read back every GitHub MCP write and report any alteration, and warn a worktree agent that strays outside its scratchpad subdirectory.",
   "hooks": {
     "SessionStart": [
       {
@@ -7,6 +7,11 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/scratchpad-rule.sh\""
+          },
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/session-start-origin-head.sh\"",
+            "timeout": 30
           }
         ]
       }
