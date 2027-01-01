@@ -11,8 +11,8 @@
 # A SessionStart hook's stdout goes into the session's context, so the hook
 # prints nothing unless it fails, and then one line with the reason.
 #
-# The session waits for the hook, and git alone would wait for as long as a
-# remote that accepts the connection and never answers, so "timeout" limits it.
+# The session waits for the hook, and git sets no limit on its own wait for a
+# remote that accepts the connection and never answers, so "timeout" sets one.
 # Stock macOS has no "timeout" command.  There the longer limit on the hook's
 # entry in hooks.json ends a stall, without the warning.
 #
