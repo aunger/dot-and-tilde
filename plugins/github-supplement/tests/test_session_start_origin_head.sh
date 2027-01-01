@@ -17,7 +17,13 @@
 #       for it
 #   (h) Sets origin/HEAD where there is no "timeout" command, as on stock macOS
 #   (i) hooks/hooks.json registers the hook under SessionStart, with a limit
-#       longer than the hook's own, so that the hook gets to print its warning
+#       longer than the hook's own for its three commands that contact the
+#       remote, so that the hook gets to print its warning
+#   (j) Fetches the default branch where only another branch was fetched, and no
+#       more history than that where there is then a merge base
+#   (k) Fetches the rest of the history where there is no merge base without it
+#   (l) Prints one warning line when that last fetch fails
+#   (m) Prints one warning line when the remote names no default branch
 #
 # Every run of the hook must exit 0.
 #
@@ -146,7 +152,7 @@ SECONDS=0
 run_hook "$CHECKOUT" CLAUDE_PROJECT_DIR="$CHECKOUT" PATH="$TMP_DIR/short:$PATH"
 LIMIT="$(cat "$TMP_DIR/limit" 2> /dev/null)"
 if [[ $EXIT_CODE -eq 0 && $SECONDS -lt 20 \
-    && "$OUTPUT" == "[session-start] warning: "*"$CHECKOUT: no answer from the remote in $LIMIT seconds" ]]; then
+    && "$OUTPUT" == "[session-start] warning: "*"$CHECKOUT: the remote took longer than $LIMIT seconds" ]]; then
     pass "(g) prints one warning line when the remote never answers, without waiting for it"
 else
     fail "(g) expected one warning line and exit 0, got exit $EXIT_CODE after $SECONDS s with '$OUTPUT'"
@@ -166,11 +172,90 @@ expect_silent "(h) sets origin/HEAD where there is no timeout command" \
 if jq -e --argjson limit "${LIMIT:-null}" \
     '.hooks.SessionStart[].hooks[]
      | select(.command | contains("scripts/session-start-origin-head.sh"))
-     | $limit != null and .timeout > $limit' \
+     | $limit != null and .timeout > 3 * $limit' \
     "$HOOKS_JSON" > /dev/null 2>&1; then
     pass "(i) hooks.json registers the hook under SessionStart, with a longer limit"
 else
     fail "(i) hooks.json registers the hook under SessionStart, with a longer limit"
+fi
+
+# (j) to (m) use a remote where "feature" has 5 commits of its own and "trunk" has
+# 5 since, and checkouts that fetched only "feature", as a cloud session does.
+# A file:// URL, because git ignores --depth for a plain path.
+DIVERGED="$TMP_DIR/diverged"
+git clone -q "$REMOTE" "$DIVERGED"
+git -C "$DIVERGED" branch -q feature
+for branch in trunk feature; do
+    git -C "$DIVERGED" checkout -q "$branch"
+    for n in 1 2 3 4 5; do
+        git -C "$DIVERGED" -c user.name=test -c user.email=test@example.com \
+            commit -q --allow-empty -m "$branch $n"
+    done
+done
+git -C "$DIVERGED" checkout -q trunk
+
+# make_feature_checkout <name> <depth>: sets CHECKOUT
+make_feature_checkout() {
+    CHECKOUT="$TMP_DIR/$1"
+    git init -q "$CHECKOUT"
+    git -C "$CHECKOUT" remote add origin "file://$DIVERGED"
+    git -C "$CHECKOUT" fetch -q --depth "$2" origin \
+        "+refs/heads/feature:refs/remotes/origin/feature"
+    git -C "$CHECKOUT" checkout -q -b feature refs/remotes/origin/feature
+}
+
+# expect_diff <label> <is shallow>: the review skills' diff works in CHECKOUT
+expect_diff() {
+    local error shallow
+    error="$(git -C "$CHECKOUT" diff origin/HEAD...HEAD 2>&1)"
+    shallow="$(git -C "$CHECKOUT" rev-parse --is-shallow-repository)"
+    if [[ -z "$error" && "$shallow" == "$2" ]]; then
+        pass "$1"
+    else
+        fail "$1: shallow is $shallow, git diff printed '$error'"
+    fi
+}
+
+# (j) depth 6 reaches the commit where the branches part
+make_feature_checkout feature-only 6
+run_hook "$CHECKOUT" CLAUDE_PROJECT_DIR="$CHECKOUT"
+expect_silent "(j) fetches a default branch that was not fetched, and sets origin/HEAD" \
+    "$CHECKOUT" refs/remotes/origin/trunk
+expect_diff "(j) leaves the checkout shallow where there is a merge base" true
+
+# (k) depth 2 does not
+make_feature_checkout no-merge-base 2
+run_hook "$CHECKOUT" CLAUDE_PROJECT_DIR="$CHECKOUT"
+expect_silent "(k) sets origin/HEAD where the fetch gives no merge base" \
+    "$CHECKOUT" refs/remotes/origin/trunk
+expect_diff "(k) fetches the rest of the history where there is no merge base" false
+
+# (l) a "git" that fails only for --unshallow
+make_feature_checkout unshallow-fails 2
+mkdir "$TMP_DIR/no-unshallow"
+cat > "$TMP_DIR/no-unshallow/git" << EOF
+#!/usr/bin/env bash
+[[ " \$* " == *" --unshallow "* ]] && { printf 'fatal: refused\nby test\n' >&2; exit 128; }
+exec "$(command -v git)" "\$@"
+EOF
+chmod +x "$TMP_DIR/no-unshallow/git"
+run_hook "$CHECKOUT" CLAUDE_PROJECT_DIR="$CHECKOUT" PATH="$TMP_DIR/no-unshallow:$PATH"
+if [[ $EXIT_CODE -eq 0 && "$(origin_head "$CHECKOUT")" == refs/remotes/origin/trunk \
+    && "$OUTPUT" == "[session-start] warning: "*"no merge base in $CHECKOUT"*": fatal: refused by test" ]]; then
+    pass "(l) prints one warning line when the rest of the history cannot be fetched"
+else
+    fail "(l) expected one warning line and exit 0, got exit $EXIT_CODE with '$OUTPUT'"
+fi
+
+# (m) a remote whose HEAD is detached
+make_feature_checkout no-default 6
+git -C "$DIVERGED" checkout -q --detach
+run_hook "$CHECKOUT" CLAUDE_PROJECT_DIR="$CHECKOUT"
+if [[ $EXIT_CODE -eq 0 \
+    && "$OUTPUT" == "[session-start] warning: "*"$CHECKOUT: the remote names no default branch" ]]; then
+    pass "(m) prints one warning line when the remote names no default branch"
+else
+    fail "(m) expected one warning line and exit 0, got exit $EXIT_CODE with '$OUTPUT'"
 fi
 
 # Summary--------------------------------------------------------------------
